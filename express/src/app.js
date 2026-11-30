@@ -8,11 +8,25 @@ import { createLeadRouter } from "./routes/leads.js";
 import { createQualificationRouter } from "./routes/qualification.js";
 import { createReadinessController } from "./controllers/readinessController.js";
 import { createAssignmentRouter } from "./routes/assignments.js";
+import { createIdempotencyMiddleware } from "./middlewares/idempotency.js";
+import { createInMemoryIdempotencyStore } from "./infra/memoria/inMemoryIdempotencyStore.js";
 import notFound from "./middlewares/notFound.js";
 import errorHandler from "./middlewares/errorHandler.js";
 
-export function createApp({ campaigns, users, capture, leads, auth, qualification, assignments, checkReadiness } = {}) {
+export function createApp({
+  campaigns,
+  users,
+  capture,
+  leads,
+  auth,
+  qualification,
+  assignments,
+  checkReadiness,
+  idempotencyStore = createInMemoryIdempotencyStore(),
+} = {}) {
   const app = express();
+  // Middleware reutilizable de idempotencia; en producción usa PostgreSQL y en pruebas en memoria.
+  const idempotency = createIdempotencyMiddleware(idempotencyStore);
 
   app.disable("x-powered-by");
 
@@ -28,15 +42,15 @@ export function createApp({ campaigns, users, capture, leads, auth, qualificatio
   app.use(routes);
   app.get("/ready", createReadinessController(checkReadiness));
 
-  if (capture !== undefined) app.use(createCaptureRouter(capture));
+  if (capture !== undefined) app.use(createCaptureRouter({ ...capture, idempotency }));
   // Registra las rutas de leads, conversaciones y mensajes en Express.
-  if (leads !== undefined) app.use(createLeadRouter(leads));
-  if (qualification !== undefined) app.use(createQualificationRouter(qualification));
-  if (assignments !== undefined) app.use("/assignments", createAssignmentRouter(assignments));
+  if (leads !== undefined) app.use(createLeadRouter({ ...leads, idempotency }));
+  if (qualification !== undefined) app.use(createQualificationRouter({ ...qualification, idempotency }));
+  if (assignments !== undefined) app.use("/assignments", createAssignmentRouter({ ...assignments, idempotency }));
   if (auth !== undefined) app.use("/auth", createAuthRouter(auth));
 
   if (users !== undefined) {
-    app.use("/users", createUserRouter(users));
+    app.use("/users", createUserRouter({ ...users, idempotency }));
   }
 
   if (campaigns !== undefined) {
@@ -46,6 +60,7 @@ export function createApp({ campaigns, users, capture, leads, auth, qualificatio
         createCampaign: campaigns.create,
         listCampaigns: campaigns.list,
         getCampaignById: campaigns.getById,
+        idempotency,
       }),
     );
   }

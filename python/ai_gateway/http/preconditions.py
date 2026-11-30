@@ -55,10 +55,12 @@ class GatewayRequest(NamedTuple):
 
     `payload` es el cuerpo T4 validado contra el esquema.
     `deadline_seconds` es el presupuesto restante que fijó el cliente.
+    `idempotency_key` identifica la intención de la operación para evitar duplicados.
     """
 
     payload: dict
     deadline_seconds: float
+    idempotency_key: str
 
 
 def request_identifier(request):
@@ -84,13 +86,17 @@ def open_request(request, request_id):
     # 2. Verifica el token de servicio que identifica a Express.
     _authenticate(request)
     # 3. Revisa que el pedido indique JSON y traiga los encabezados requeridos.
-    _require_contract_headers(request, request_id)
+    idempotency_key = _require_contract_headers(request, request_id)
     # 4. Calcula cuánto tiempo queda para responder.
     deadline_seconds = _deadline_seconds(request)
     # 5. Lee el cuerpo y comprueba que respete el contrato T4.
     payload = _read_payload(request)
 
-    return GatewayRequest(payload=payload, deadline_seconds=deadline_seconds)
+    return GatewayRequest(
+        payload=payload,
+        deadline_seconds=deadline_seconds,
+        idempotency_key=idempotency_key,
+    )
 
 
 def _authenticate(request):
@@ -128,15 +134,15 @@ def _require_contract_headers(request, request_id):
     """Exige JSON en UTF-8, un X-Request-Id válido y una Idempotency-Key válida."""
     # Django separa el tipo de contenido de sus parámetros (charset).
     charset = request.content_params.get("charset", "utf-8").lower()
+    idempotency_key = request.headers.get("Idempotency-Key", "")
     if (
         request.content_type != "application/json"
         or charset != "utf-8"
         or not request_id
-        or not IDEMPOTENCY_KEY_PATTERN.fullmatch(
-            request.headers.get("Idempotency-Key", "")
-        )
+        or not IDEMPOTENCY_KEY_PATTERN.fullmatch(idempotency_key)
     ):
         raise RequestRejected(400, "INVALID_REQUEST")
+    return idempotency_key
 
 
 def _deadline_seconds(request):

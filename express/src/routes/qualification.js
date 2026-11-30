@@ -17,8 +17,11 @@ const qualificationData = z.strictObject({
   budgetCurrency: z.enum(['ARS', 'USD']).nullish(),
 });
 
+const noop = (_req, _res, next) => next();
+
 export function createQualificationRouter({
   authenticate, applyQualificationData, publishRuleSet, listRuleSets, activateRuleSet, qualifyLead, listQualifications,
+  idempotency = noop,
 }) {
   const router = Router();
 
@@ -57,7 +60,7 @@ export function createQualificationRouter({
     return res.json(await listRuleSets());
   }));
 
-  router.post('/lead-scoring-rule-sets', protect, validate(z.unknown(), async (req, res, body) => {
+  router.post('/lead-scoring-rule-sets', protect, idempotency, validate(z.unknown(), async (req, res, body) => {
     try {
       const ruleSet = await publishRuleSet(body);
       return res.status(201).json(ruleSet);
@@ -67,7 +70,7 @@ export function createQualificationRouter({
     }
   }));
 
-  router.post('/lead-scoring-rule-sets/:version/activate', protect, async (req, res) => {
+  router.post('/lead-scoring-rule-sets/:version/activate', protect, idempotency, async (req, res) => {
     if (Object.keys(req.query).length || !/^\d+$/.test(req.params.version)) {
       return res.status(400).json({ error: 'Datos inválidos.' });
     }
@@ -80,7 +83,7 @@ export function createQualificationRouter({
   });
 
   const qualificationRequest = z.strictObject({ ruleSetVersion: z.number().int().min(1).max(2_147_483_647) });
-  router.post('/leads/:leadId/qualifications', protect, validate(qualificationRequest, async (req, res, body) => {
+  router.post('/leads/:leadId/qualifications', protect, idempotency, validate(qualificationRequest, async (req, res, body) => {
     const result = await qualifyLead(req.params.leadId, body.ruleSetVersion);
     return result ? res.status(201).json(result) : res.status(404).json({ error: 'Lead o versión de reglas no encontrados.' });
   }));

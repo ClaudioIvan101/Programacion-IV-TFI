@@ -76,8 +76,11 @@ function validate(handler, schema) {
   };
 }
 
+const noop = (_req, _res, next) => next();
+
 export function createLeadRouter(leads) {
   const router = Router();
+  const idempotency = leads.idempotency ?? noop;
 
   // Crea un lead con los datos del cuerpo de la petición.
   router.post('/leads', validate(async (req, res, body) => {
@@ -103,7 +106,7 @@ export function createLeadRouter(leads) {
   }));
 
   // Crea una conversación para el lead indicado en la URL y recibe un objeto JSON vacío.
-  router.post('/leads/:leadId/conversations', validate(async (req, res) => {
+  router.post('/leads/:leadId/conversations', idempotency, validate(async (req, res) => {
     const conversation = await leads.createConversation(req.params.leadId);
     return conversation ? res.status(201).json(conversation) : res.status(404).json({ error: 'Lead no encontrado.' });
   }, z.strictObject({})));
@@ -120,7 +123,7 @@ export function createLeadRouter(leads) {
   }));
 
   // Agrega un mensaje a la conversación indicada en la URL.
-  router.post('/conversations/:conversationId/messages', validate(async (req, res, body) => {
+  router.post('/conversations/:conversationId/messages', idempotency, validate(async (req, res, body) => {
     const message = await leads.createMessage(req.params.conversationId, body);
     return message ? res.status(201).json(message) : res.status(404).json({ error: 'Conversación no encontrada.' });
   }, messageBody));
@@ -148,14 +151,16 @@ export function createLeadRouter(leads) {
     return result ? res.json(result) : res.status(404).json({ error: 'Conversación no encontrada.' });
   }));
   // Pasa el mensaje al caso de uso y devuelve el resultado del turno.
-  router.post('/conversations/:conversationId/turn', protectTurn, validate(async (req, res, body) => {
+  router.post('/conversations/:conversationId/turn', protectTurn, idempotency, validate(async (req, res, body) => {
     if (!leads.runConversationTurn) {
       return res.status(503).json({ error: 'Asistente no disponible.' });
     }
     try {
+      const idempotencyKey = req.get('Idempotency-Key');
       const turn = await leads.runConversationTurn({
         conversationId: req.params.conversationId,
         content: body.content,
+        ...(idempotencyKey && { idempotencyKey }),
       });
       return turn ? res.json(turn) : res.status(404).json({ error: 'Conversación no encontrada.' });
     } catch (error) {

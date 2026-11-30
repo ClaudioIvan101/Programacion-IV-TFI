@@ -10,6 +10,7 @@ export function requireUserRole(authenticate, ...allowedRoles) {
     if (user.status !== 'active' || !allowedRoles.includes(user.role)) {
       return res.status(403).json({ error: 'Acceso denegado.' });
     }
+    res.locals.actor = user;
     next();
   };
 }

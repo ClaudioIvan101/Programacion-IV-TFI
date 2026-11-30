@@ -16,6 +16,7 @@ from .http.preconditions import RequestRejected, open_request, request_identifie
 from .http.responses import json_response
 from .infra.fake_provider import fake_completion
 from .infra.gemini_provider import gemini_completion
+from .services.idempotency import DEFAULT_IDEMPOTENCY_STORE, hash_payload
 from .services.structured_completions import CompletionFailure, complete, fake_provider
 
 
@@ -37,6 +38,21 @@ def structured_completions(request):
             head=head,
         )
 
+    payload_hash = hash_payload(gateway_request.payload)
+    outcome, cached = DEFAULT_IDEMPOTENCY_STORE.begin(
+        gateway_request.idempotency_key,
+        payload_hash,
+        timeout_seconds=gateway_request.deadline_seconds,
+    )
+    if outcome == "conflict":
+        return error_response(409, "IDEMPOTENCY_CONFLICT", request_id=request_id, head=head)
+    if outcome == "timeout":
+        return error_response(504, "DEADLINE_EXCEEDED", request_id=request_id, head=head)
+
+    headers = {"X-Request-Id": request_id} if request_id else {}
+    if outcome == "replay":
+        return json_response(200, cached, headers, head=head)
+
     try:
         # 3. Elige Gemini o el proveedor simulado según la configuración.
         use_gemini = settings.AI_GATEWAY_PROVIDER == "gemini"
@@ -53,12 +69,18 @@ def structured_completions(request):
             provider=provider,
             retry_invalid=use_gemini,
         )
+        DEFAULT_IDEMPOTENCY_STORE.complete(
+            gateway_request.idempotency_key, payload_hash, response
+        )
     except CompletionFailure as failure:
+        DEFAULT_IDEMPOTENCY_STORE.release(gateway_request.idempotency_key)
         return service_error_response(failure, request_id=request_id, head=head)
+    except Exception:
+        DEFAULT_IDEMPOTENCY_STORE.release(gateway_request.idempotency_key)
+        raise
 
     # 5. Envía a Express el JSON por HTTP con estado 200 y el ID del pedido.
-    headers = {"X-Request-Id": request_id} if request_id else {}
-    return json_response(200, response, headers)
+    return json_response(200, response, headers, head=head)
 
 
 def probe(request, *, check_provider=False):

@@ -35,6 +35,8 @@ const publicContact = z.strictObject({
 }).refine(({ email, phone }) => Boolean(email || phone));
 const unavailableForm = 'El formulario no está habilitado para recibir consultas.';
 
+const noop = (_req, _res, next) => next();
+
 // Los casos de uso se inyectan para probar las rutas sin depender de PostgreSQL.
 export function createCaptureRouter({
   addCampaignChannel,
@@ -45,6 +47,7 @@ export function createCaptureRouter({
   getFormById,
   createLeadFromForm,
   authenticate = async () => null,
+  idempotency = noop,
 }) {
   const router = Router();
 
@@ -64,6 +67,7 @@ export function createCaptureRouter({
       return res.status(403).json({ error: 'Acceso denegado.' });
     }
 
+    res.locals.actor = user;
     next();
   };
 
@@ -103,7 +107,7 @@ export function createCaptureRouter({
   };
 
   // Canales: cada operación se aplica a una campaña identificada por su ID.
-  router.post('/campaigns/:id/channels', protect, handle(async (req, res) => {
+  router.post('/campaigns/:id/channels', protect, idempotency, handle(async (req, res) => {
     if (!id.safeParse(req.params.id).success || !query.safeParse(req.query).success) {
       return res.status(400).json({ error: 'Datos inválidos.' });
     }
@@ -130,7 +134,7 @@ export function createCaptureRouter({
     res.json(await listCampaignForms(req.params.id));
   }));
 
-  router.post('/forms', protect, handle(async (req, res) => {
+  router.post('/forms', protect, idempotency, handle(async (req, res) => {
     if (!query.safeParse(req.query).success) {
       return res.status(400).json({ error: 'Datos inválidos.' });
     }
@@ -156,7 +160,7 @@ export function createCaptureRouter({
     res.json({ name });
   }));
 
-  router.post('/public/forms/:id', handle(async (req, res) => {
+  router.post('/public/forms/:id', idempotency, handle(async (req, res) => {
     if (!id.safeParse(req.params.id).success || !query.safeParse(req.query).success) {
       return res.status(400).json({ error: 'Datos inválidos.' });
     }
