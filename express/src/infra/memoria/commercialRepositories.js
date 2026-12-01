@@ -3,16 +3,23 @@ import { DuplicateEmailError } from '../../domain/users/createUser.js';
 import { CampaignNotFoundError, DuplicateChannelError } from '../../domain/capture/errors.js';
 import { createMemoryLeadRepositories } from './leadRepositories.js';
 
+class UuidMap extends Map {
+  static key(value) { return typeof value === 'string' ? value.toLowerCase() : value; }
+  get(key) { return super.get(UuidMap.key(key)); }
+  has(key) { return super.has(UuidMap.key(key)); }
+  set(key, value) { return super.set(UuidMap.key(key), value); }
+}
+
 // Almacén compartido por los adaptadores, independiente de Express y PostgreSQL.
 export function createMemoryCommercialRepositories() {
-  const campaigns = new Map();
-  const users = new Map();
-  const channels = new Map();
-  const forms = new Map();
-  const leads = new Map();
-  const conversations = new Map();
-  const messages = new Map();
-  const assignments = new Map();
+  const campaigns = new UuidMap();
+  const users = new UuidMap();
+  const channels = new UuidMap();
+  const forms = new UuidMap();
+  const leads = new UuidMap();
+  const conversations = new UuidMap();
+  const messages = new UuidMap();
+  const assignments = new UuidMap();
   const ruleSets = new Map();
   const qualifications = new Map();
   const copy = (value) => value == null ? null : structuredClone(value);
@@ -49,6 +56,7 @@ export function createMemoryCommercialRepositories() {
   };
   const captureRepository = {
     async addCampaignChannel(campaignId, channel) {
+      campaignId = campaignId.toLowerCase();
       if (!campaigns.has(campaignId)) throw new CampaignNotFoundError();
       if (!['form', 'simulated_messaging'].includes(channel)) {
         const error = new Error('Canal inválido.'); error.code = '23514'; throw error;
@@ -61,13 +69,14 @@ export function createMemoryCommercialRepositories() {
     async listCampaignChannels(id) { return campaigns.has(id) ? [...(channels.get(id) ?? [])].sort() : null; },
     async createForm({ name, campaignId }) {
       campaignId ??= null;
+      if (campaignId !== null) campaignId = campaignId.toLowerCase();
       if (campaignId !== null && !campaigns.has(campaignId)) throw new CampaignNotFoundError();
       const form = { id: randomUUID(), name, campaignId, createdAt: new Date() };
       forms.set(form.id, form); return copy(form);
     },
     async listCampaignForms(id) {
       if (!campaigns.has(id)) return null;
-      return copy([...forms.values()].filter((form) => form.campaignId === id).sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)));
+      return copy([...forms.values()].filter((form) => form.campaignId === id.toLowerCase()).sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id)));
     },
     async listForms() { return copy([...forms.values()].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))); },
     async getFormById(id) { return copy(forms.get(id)); },
