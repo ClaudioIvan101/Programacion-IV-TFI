@@ -5,6 +5,7 @@ from time import monotonic
 
 from ..infra.fake_provider import fake_completion
 from ..validators.t4 import RESPONSE_VALIDATOR
+from .conversation_policy import declared_facts, project_response
 
 
 ZERO_USAGE = {"input_tokens": 0, "output_tokens": 0}
@@ -28,10 +29,13 @@ def fake_provider(payload, *, timeout, retry):
         and all(value is not None for value in context["contacto"].values())
         and context["presupuesto"]["moneda"] is not None
     )
-    return fake_completion(partial=partial)
+    response = fake_completion(partial=partial)
+    if _valid_response(response):
+        return {**response, "data": project_response(payload, declared_facts(payload))}
+    return response
 
 
-def complete(payload, *, deadline_seconds, provider, retry_invalid=False, input_token_limit=None):
+def complete(payload, *, deadline_seconds, provider, model, retry_invalid=False, input_token_limit=None):
     """Devuelve la respuesta T4 y el uso completo, si todos los intentos lo informaron."""
     started = monotonic()
     usage = ZERO_USAGE.copy()
@@ -78,7 +82,15 @@ def complete(payload, *, deadline_seconds, provider, retry_invalid=False, input_
             elapsed = monotonic() - started
             if elapsed > deadline_seconds:
                 raise failure("DEADLINE_EXCEEDED")
-            return {**response, "usage": usage, "latency_ms": int(elapsed * 1000)}, usage if measured else None
+            result = {
+                "data": project_response(payload, response["data"]["extracted_data"]),
+                "usage": usage,
+                "model": model,
+                "latency_ms": int(elapsed * 1000),
+            }
+            if not RESPONSE_VALIDATOR.is_valid(result):
+                raise failure("INTERNAL_ERROR")
+            return result, usage if measured else None
 
     if monotonic() - started > deadline_seconds:
         raise failure("DEADLINE_EXCEEDED")

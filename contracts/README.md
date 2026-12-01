@@ -57,9 +57,9 @@ Límite del cuerpo: **100 KiB (102.400 bytes UTF-8)** antes de procesarlo; error
 
 | Campo | Significado |
 | --- | --- |
-| `data.assistant_message` | Mensaje conversacional propuesto, no vacío, máximo 2.000 caracteres. |
+| `data.assistant_message` | Mensaje seleccionado de un catálogo del servidor, no vacío, máximo 2.000 caracteres. Los ejemplos estáticos siguen ilustrando la forma del contrato. |
 | `data.extracted_data` | Datos conocidos/propuestos tras el turno, con la misma estructura compartida de `context`. Son declarados y deben validarse antes de incorporarlos al negocio. |
-| `data.summary` | Resumen propuesto del contexto, no vacío, máximo 2.000 caracteres. No convierte declaraciones en hechos verificados. |
+| `data.summary` | Texto de estado del servidor, no vacío, máximo 2.000 caracteres. Los datos declarados siguen sujetos a revisión comercial. |
 | `data.next_question_key` | `contacto`, `necesidades`, `presupuesto`, `urgencia` o `null`. Catálogo técnico inicial sujeto a revisión con T3. |
 | `data.missing_fields` | Lista sin duplicados de grupos básicos faltantes/incompletos, como máximo cuatro. |
 | `usage` | `input_tokens` y `output_tokens`: enteros no negativos informados por el proveedor futuro. Los ejemplos usan cero y no afirman consumo real. |
@@ -88,7 +88,7 @@ Esta tabla define comportamiento futuro: **T4 no implementa ni prueba una funci�
 
 No hay campos `score`, `puntaje`, `vendedor_id`, `estado`, herramientas o acciones. Los objetos están cerrados también en niveles internos. Se rechazan propiedades extra como `__proto__`; esto valida la forma del documento, no constituye una defensa completa contra prompt injection ni un análisis de seguridad de las aplicaciones.
 
-Las inferencias deben contrastarse con el contexto y el mensaje original. JSON Schema comprueba estructura y tipos; no demuestra veracidad de un resumen, seguridad del lenguaje generado, consistencia entre `missing_fields` y datos, ni que un monto no haya sido inventado. Esos controles semánticos se implementarán en la integración futura.
+Las inferencias deben contrastarse con el contexto y el mensaje original. JSON Schema comprueba estructura y tipos; no demuestra veracidad de un resumen, seguridad del lenguaje generado, consistencia entre `missing_fields` y datos, ni que un monto no haya sido inventado. El gateway contrasta el JSON con declaraciones explícitas del último mensaje y devuelve preguntas de catálogo y campos de procedencia comprobada. El contexto de contacto existente se conserva en Express y se excluye del contexto que recibe Gemini.
 
 ## Autenticación entre servicios
 

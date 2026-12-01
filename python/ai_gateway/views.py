@@ -17,7 +17,7 @@ from .http.errors import error_response, service_error_response, usage_headers
 from .http.preconditions import RequestRejected, open_request
 from .http.responses import json_response
 from .infra.fake_provider import fake_completion
-from .infra.gemini_provider import gemini_completion
+from .infra.gemini_provider import MODEL, gemini_completion
 from .services.idempotency import DEFAULT_IDEMPOTENCY_STORE, hash_payload
 from .services.structured_completions import CompletionFailure, ZERO_USAGE, complete, fake_provider
 
@@ -73,6 +73,7 @@ def structured_completions(request):
                 gateway_request.payload,
                 deadline_seconds=gateway_request.deadline_at - monotonic(),
                 provider=provider,
+                model=MODEL if use_gemini else "contract-example-not-a-provider",
                 retry_invalid=use_gemini,
                 input_token_limit=gateway_request.input_token_limit,
             )

@@ -158,7 +158,18 @@ async function verify() {
   const schemas = Object.fromEntries(await Promise.all(Object.entries(schemaNames).map(async ([key, name]) =>
     [key, await loadFixture(`schemas/${name}.schema.json`)])));
   const request = await loadFixture('examples/valid/request-partial.json');
-  const expected = await loadFixture('examples/valid/response-follow-up.json');
+  const expected = {
+    data: {
+      assistant_message: 'Indicá la moneda en una línea: Moneda: ARS o Moneda: USD.',
+      extracted_data: { contacto: null, necesidades: null, presupuesto: null, urgencia: null },
+      summary: 'Los datos declarados quedan sujetos a revisión comercial.',
+      next_question_key: 'presupuesto',
+      missing_fields: ['necesidades', 'presupuesto', 'urgencia', 'contacto'],
+    },
+    usage: { input_tokens: 0, output_tokens: 0 },
+    model: 'contract-example-not-a-provider',
+    latency_ms: 0,
+  };
 
   // La clave privada es efímera y queda solo en Node. Django recibe un archivo PEM público.
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -202,9 +213,9 @@ async function verify() {
 
     const client = createAiGatewayClient({ baseUrl, getServiceToken, schemas, httpAuthorization: { origin: baseUrl, environment: 'test' } });
     const response = await client.structuredCompletion(request, metadata());
-    // Django mide latencia en ejecución; el resto debe coincidir con el ejemplo.
+    // Django mide latencia en ejecución; el resto debe coincidir con la respuesta aprobada.
     requireCondition(isDeepStrictEqual({ ...response, latency_ms: expected.latency_ms }, expected),
-      'La respuesta autorizada no coincidió con el ejemplo parcial T4.');
+      'La respuesta autorizada no coincidió con la respuesta segura esperada de T4.');
 
     // Error real de autenticación: Django rechaza un token firmado con otra
     // clave y el cliente lo clasifica como HTTP 401, sin filtrar detalles.
