@@ -4,8 +4,12 @@ export function createShutdown({ server, closePool, timeoutMs = 10_000, exit = (
   return function shutdown() {
     if (started) return;
     started = true;
+    // Una conexión activa puede quedar inactiva después de iniciar close().
+    // Se cierran conexiones ociosas sin interrumpir solicitudes en curso.
+    const idleReaper = setInterval(() => server.closeIdleConnections?.(), 100);
     const timer = setTimeout(() => {
       log('Se alcanzó el tiempo máximo de apagado ordenado.');
+      clearInterval(idleReaper);
       server.closeAllConnections?.();
       exit(1);
     }, timeoutMs);
@@ -20,6 +24,7 @@ export function createShutdown({ server, closePool, timeoutMs = 10_000, exit = (
         log('No se pudo cerrar el pool de PostgreSQL.');
         process.exitCode = 1;
       } finally {
+        clearInterval(idleReaper);
         clearTimeout(timer);
       }
     });
