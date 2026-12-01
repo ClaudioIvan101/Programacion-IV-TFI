@@ -40,7 +40,7 @@ server.once("close", () => {
 
 const shutdown = createShutdown({ server, closePool });
 
-process.once("SIGINT", shutdown);
-process.once("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
 
 export default server;
