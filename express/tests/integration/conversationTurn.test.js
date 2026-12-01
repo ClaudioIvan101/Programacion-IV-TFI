@@ -1,3 +1,4 @@
+import { assertHttpError } from '../helpers/assertHttpError.js';
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -139,8 +140,7 @@ test("una conversación inexistente responde 404", async () => {
 
   const response = await postTurn(missingId);
 
-  assert.equal(response.status, 404);
-  assert.deepEqual(await response.json(), { error: "Conversación no encontrada." });
+  await assertHttpError(response, 404, "NOT_FOUND", "Conversación no encontrada.");
 });
 
 test("sin gateway configurado responde 503 sin llamar al caso de uso", async () => {
@@ -153,8 +153,7 @@ test("sin gateway configurado responde 503 sin llamar al caso de uso", async () 
       headers: adminHeaders,
       body: JSON.stringify({ content: "Hola" }),
     });
-    assert.equal(response.status, 503);
-    assert.deepEqual(await response.json(), { error: "Asistente no disponible." });
+    await assertHttpError(response, 503, "SERVICE_UNAVAILABLE", "Asistente no disponible.");
   } finally {
     await new Promise((resolve, reject) => local.close((error) => error ? reject(error) : resolve()));
   }
@@ -219,6 +218,13 @@ test("traduce los fallos del caso de uso a estados HTTP", async () => {
     handler = async () => { throw new ConversationTurnError(code); };
     const response = await postTurn();
     assert.equal(response.status, status, code);
-    assert.deepEqual(await response.json(), { error: "No se pudo completar el turno." });
+    const responseCodes = {
+      409: "CONFLICT",
+      500: "INTERNAL_ERROR",
+      502: "BAD_GATEWAY",
+      503: "SERVICE_UNAVAILABLE",
+      504: "DEADLINE_EXCEEDED",
+    };
+    await assertHttpError(response, status, responseCodes[status], "No se pudo completar el turno.");
   }
 });

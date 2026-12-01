@@ -90,7 +90,7 @@ test("el primer turno inicializa el contexto desde el lead y persiste la respues
   // El deadline se calcula con el reloj inyectado y deja margen al gateway.
   assert.equal(requests[0].options.deadline, "2026-01-01T00:00:10.000Z");
   assert.equal(requests[0].options.idempotencyKey, uuid());
-  assert.equal(requests[0].options.requestId, uuid());
+  assert.equal(requests[0].options.requestId, undefined);
 
   // El contacto se fusiona campo por campo con lo que ya sabía el lead.
   assert.deepEqual(saved[0], {

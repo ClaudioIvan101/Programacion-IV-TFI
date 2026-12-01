@@ -1,9 +1,5 @@
-// Handler para rutas no encontradas. Se registra despues de los routers.
-function notFound(req, res) {
-  res.status(404).json({
-    error: "Not found",
-    path: req.path,
-  });
-}
+import { HttpError } from '../http/HttpError.js';
 
-export default notFound;
+export default function notFound() {
+  throw new HttpError(404);
+}

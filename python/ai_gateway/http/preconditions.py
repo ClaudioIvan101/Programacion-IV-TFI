@@ -64,16 +64,12 @@ class GatewayRequest(NamedTuple):
 
 
 def request_identifier(request):
-    """Devuelve el X-Request-Id si respeta el contrato; si no, None.
-
-    Se extrae primero, antes de cualquier rechazo, porque el sobre de error
-    siempre lo repite para poder correlacionar la solicitud.
-    """
+    """Devuelve el X-Request-Id entrante si respeta el contrato."""
     value = request.headers.get("X-Request-Id", "")
     return value if REQUEST_ID_PATTERN.fullmatch(value) else None
 
 
-def open_request(request, request_id):
+def open_request(request):
     """Aplica todas las precondiciones y devuelve la entrada del caso de uso.
 
     Lanza `RequestRejected` con el estado HTTP correspondiente en el primer
@@ -86,7 +82,7 @@ def open_request(request, request_id):
     # 2. Verifica el token de servicio que identifica a Express.
     _authenticate(request)
     # 3. Revisa que el pedido indique JSON y traiga los encabezados requeridos.
-    idempotency_key = _require_contract_headers(request, request_id)
+    idempotency_key = _require_contract_headers(request)
     # 4. Calcula cuánto tiempo queda para responder.
     deadline_seconds = _deadline_seconds(request)
     # 5. Lee el cuerpo y comprueba que respete el contrato T4.
@@ -130,7 +126,7 @@ def _authenticate(request):
         )
 
 
-def _require_contract_headers(request, request_id):
+def _require_contract_headers(request):
     """Exige JSON en UTF-8, un X-Request-Id válido y una Idempotency-Key válida."""
     # Django separa el tipo de contenido de sus parámetros (charset).
     charset = request.content_params.get("charset", "utf-8").lower()
@@ -138,7 +134,7 @@ def _require_contract_headers(request, request_id):
     if (
         request.content_type != "application/json"
         or charset != "utf-8"
-        or not request_id
+        or not request_identifier(request)
         or not IDEMPOTENCY_KEY_PATTERN.fullmatch(idempotency_key)
     ):
         raise RequestRejected(400, "INVALID_REQUEST")

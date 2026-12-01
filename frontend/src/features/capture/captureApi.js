@@ -1,3 +1,5 @@
+import { apiResponseError } from '../../apiResponseError.js';
+
 export const campaignPageSize = 20;
 export const channelOptions = [
   { value: 'form', label: 'Formulario web' },
@@ -14,9 +16,9 @@ export function createCaptureApi(accessToken, onUnauthorized, fetchImpl = fetch)
       body: body ? JSON.stringify(body) : undefined,
       signal,
     });
-    const data = await response.json().catch(() => null);
     if (response.status === 401) onUnauthorized?.();
-    if (!response.ok) throw new Error(data?.error || 'No se pudo completar la solicitud.');
+    if (!response.ok) throw await apiResponseError(response, 'No se pudo completar la solicitud.');
+    const data = await response.json().catch(() => null);
     if (data === null) throw new Error('La API devolvió una respuesta inesperada.');
     return data;
   }

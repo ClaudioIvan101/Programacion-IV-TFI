@@ -8,7 +8,21 @@ SECRET_KEY = token_urlsafe(50)
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]", "ai-gateway"]
 ROOT_URLCONF = "backend.urls"
 INSTALLED_APPS = ["ai_gateway.apps.AiGatewayConfig"]
-MIDDLEWARE = ["django.middleware.common.CommonMiddleware"]
+MIDDLEWARE = [
+    "ai_gateway.http.observability.observe_request",
+    "django.middleware.common.CommonMiddleware",
+]
+# El middleware ya registra los fallos HTTP. Los registros de Django pueden incluir
+# rutas, encabezados inválidos o el stack original de la excepción.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"discard": {"class": "logging.NullHandler"}},
+    "loggers": {
+        "django": {"handlers": ["discard"], "propagate": False},
+        "django.server": {"handlers": ["discard"], "propagate": False},
+    },
+}
 APPEND_SLASH = False
 DEMO_ENABLED = os.environ.get("AI_GATEWAY_ENV") == "development"
 AI_GATEWAY_PROVIDER = os.environ.get("AI_GATEWAY_PROVIDER", "gemini")

@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { z } from 'zod';
+import { getCorrelationId } from '../http/requestContext.js';
 import { T4_MAX_BODY_BYTES as maxBody } from '../domain/ai/t4Limits.js';
 
 // No se incluyen cuerpos ni errores externos en los mensajes o propiedades.
@@ -49,6 +51,7 @@ export function createAiGatewayClient({ baseUrl, getServiceToken, schemas, fetch
 
   return {
     async structuredCompletion(request, { idempotencyKey, requestId, deadline } = {}) {
+      requestId = getCorrelationId() ?? (requestId === undefined ? randomUUID() : requestId);
       if (!validateRequest(request) || typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(idempotencyKey) ||
           !uuid.safeParse(requestId).success || typeof deadline !== 'string' ||
           !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(deadline)) {

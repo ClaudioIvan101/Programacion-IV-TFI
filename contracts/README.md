@@ -112,7 +112,7 @@ Los nombres HTTP se interpretan sin distinguir mayúsculas/minúsculas. OpenAPI 
 | `Content-Type` | `application/json`; cuerpo UTF-8. |
 | `Authorization` | Bearer JWT de servicio, según el perfil anterior. |
 | `Idempotency-Key` | Clave opaca de 1–128 caracteres ASCII alfanuméricos, guion o guion bajo. Identifica una operación lógica, sin datos personales. |
-| `X-Request-Id` | UUID de correlación de ese intento; se refleja en respuestas cuando es válido. No es ID de lead ni clave de idempotencia. |
+| `X-Request-Id` | UUID de correlación del pedido que Express propaga al gateway. Identifica la solicitud HTTP. |
 | `X-Deadline` | Fecha absoluta RFC3339 UTC terminada en `Z`. El tiempo restante al recibir debe ser positivo y no mayor que 15 segundos. |
 
 Ejemplo ficticio de encabezados, con fecha que debe recalcularse en cada llamada futura:
@@ -133,7 +133,7 @@ No reintentar automáticamente 400/401/403/409/413. Para 429/503 respetar `Retry
 
 ## Errores
 
-El cuerpo común es `{"error":{"code":"…","message":"…","request_id":"UUID o null"}}`. `request_id=null` se admite cuando no llegó un identificador válido. Mensajes sin stack, prompts, secretos ni respuestas crudas del proveedor. Los errores pueden dejar el campo como `null`; solo se refleja un encabezado válido. No se interpreta un error como puntaje cero ni como lead descartado.
+El cuerpo común es `{"error":{"code":"…","message":"…","request_id":"UUID"}}`. El gateway genera un ID de respuesta cuando el encabezado falta o es inválido. Para el POST, `X-Request-Id` sigue siendo obligatorio. Los mensajes omiten stacks, prompts, secretos y respuestas crudas del proveedor. Express conserva su comportamiento de revisión humana ante los fallos del proveedor.
 
 | HTTP | Código | Caso previsto |
 | --- | --- | --- |

@@ -1,3 +1,5 @@
+import { apiResponseError } from '../../apiResponseError.js';
+
 export function assignmentApi(accessToken, onUnauthorized, fetchImpl = fetch) {
   async function request(path = '', { method = 'GET', body, signal } = {}) {
     const response = await fetchImpl('/api/assignments' + path, {
@@ -6,8 +8,10 @@ export function assignmentApi(accessToken, onUnauthorized, fetchImpl = fetch) {
       body: body ? JSON.stringify(body) : undefined,
     });
     if (response.status === 401) onUnauthorized?.();
+    const fallback = 'No se pudo acceder a las derivaciones.';
+    if (!response.ok) throw await apiResponseError(response, fallback);
     const data = await response.json().catch(() => null);
-    if (!response.ok || !data) throw new Error(data?.error || 'No se pudo acceder a las derivaciones.');
+    if (!data) throw new Error(fallback);
     return data;
   }
 

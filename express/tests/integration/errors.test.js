@@ -1,5 +1,5 @@
+import { assertHttpError } from '../helpers/assertHttpError.js';
 import { test, before, after } from "node:test";
-import assert from "node:assert/strict";
 import app from "../../src/app.js";
 
 let server;
@@ -19,8 +19,7 @@ test("malformed JSON returns a safe 400 without submitted secrets", async () => 
     headers: { "Content-Type": "application/json" },
     body: '{"token":"private-value",',
   });
-  assert.equal(res.status, 400);
-  assert.deepEqual(await res.json(), { error: "Invalid JSON body" });
+  await assertHttpError(res, 400, 'INVALID_REQUEST', 'Invalid JSON body');
 });
 
 test("JSON above the existing body-size limit returns 413", async () => {
@@ -29,5 +28,5 @@ test("JSON above the existing body-size limit returns 413", async () => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text: "x".repeat(100 * 1024) }),
   });
-  assert.equal(res.status, 413);
+  await assertHttpError(res, 413, 'PAYLOAD_TOO_LARGE');
 });

@@ -12,7 +12,7 @@ from django.conf import settings
 from django.http import Http404
 
 from .http.errors import error_response, service_error_response
-from .http.preconditions import RequestRejected, open_request, request_identifier
+from .http.preconditions import RequestRejected, open_request
 from .http.responses import json_response
 from .infra.fake_provider import fake_completion
 from .infra.gemini_provider import gemini_completion
@@ -22,20 +22,12 @@ from .services.structured_completions import CompletionFailure, complete, fake_p
 
 def structured_completions(request):
     """POST /v1/structured-completions: valida el contrato T4 y delega el caso de uso."""
-    # 1. Lee el ID del pedido para poder incluirlo en la respuesta.
-    request_id = request_identifier(request)
-    head = request.method == "HEAD"
-
-    # 2. Llama a open_request para validar el pedido de Express.
+    # 1. Valida el pedido de Express antes de iniciar el caso de uso.
     try:
-        gateway_request = open_request(request, request_id)
+        gateway_request = open_request(request)
     except RequestRejected as rejected:
         return error_response(
-            rejected.status,
-            rejected.code,
-            request_id=request_id,
-            extra_headers=rejected.headers,
-            head=head,
+            request, rejected.status, rejected.code, extra_headers=rejected.headers,
         )
 
     payload_hash = hash_payload(gateway_request.payload)
@@ -45,16 +37,15 @@ def structured_completions(request):
         timeout_seconds=gateway_request.deadline_seconds,
     )
     if outcome == "conflict":
-        return error_response(409, "IDEMPOTENCY_CONFLICT", request_id=request_id, head=head)
+        return error_response(request, 409, "IDEMPOTENCY_CONFLICT")
     if outcome == "timeout":
-        return error_response(504, "DEADLINE_EXCEEDED", request_id=request_id, head=head)
+        return error_response(request, 504, "DEADLINE_EXCEEDED")
 
-    headers = {"X-Request-Id": request_id} if request_id else {}
     if outcome == "replay":
-        return json_response(200, cached, headers, head=head)
+        return json_response(200, cached)
 
     try:
-        # 3. Elige Gemini o el proveedor simulado según la configuración.
+        # 2. Elige Gemini o el proveedor simulado según la configuración.
         use_gemini = settings.AI_GATEWAY_PROVIDER == "gemini"
         if use_gemini and settings.GEMINI_API_KEY:
             provider = partial(gemini_completion, api_key=settings.GEMINI_API_KEY)
@@ -62,7 +53,7 @@ def structured_completions(request):
             provider = fake_provider
         else:
             raise CompletionFailure("SERVICE_UNAVAILABLE")
-        # 4. Pasa el pedido al caso de uso y recibe la respuesta ya validada.
+        # 3. Pasa el pedido al caso de uso y recibe la respuesta ya validada.
         response = complete(
             gateway_request.payload,
             deadline_seconds=gateway_request.deadline_seconds,
@@ -74,19 +65,19 @@ def structured_completions(request):
         )
     except CompletionFailure as failure:
         DEFAULT_IDEMPOTENCY_STORE.release(gateway_request.idempotency_key)
-        return service_error_response(failure, request_id=request_id, head=head)
+        return service_error_response(request, failure)
     except Exception:
         DEFAULT_IDEMPOTENCY_STORE.release(gateway_request.idempotency_key)
         raise
 
-    # 5. Envía a Express el JSON por HTTP con estado 200 y el ID del pedido.
-    return json_response(200, response, headers, head=head)
+    # 4. Envía a Express el JSON por HTTP con estado 200.
+    return json_response(200, response)
 
 
 def probe(request, *, check_provider=False):
     """GET /health y /ready: liveness y readiness sin exponer datos internos."""
     if request.method not in ("GET", "HEAD"):
-        return json_response(405, {"error": "Method not allowed"}, {"Allow": "GET, HEAD"})
+        return error_response(request, 405, "METHOD_NOT_ALLOWED", extra_headers={"Allow": "GET, HEAD"})
 
     head = request.method == "HEAD"
     # /ready no genera texto ni consume cuota de Gemini.
@@ -96,16 +87,11 @@ def probe(request, *, check_provider=False):
                 fake_completion()
                 fake_completion(partial=True)
             elif settings.AI_GATEWAY_PROVIDER != "gemini" or not settings.GEMINI_API_KEY:
-                return json_response(503, {"status": "unavailable"}, head=head)
+                return error_response(request, 503, "SERVICE_UNAVAILABLE")
         except (OSError, ValueError):
-            return json_response(503, {"status": "unavailable"}, head=head)
+            return error_response(request, 503, "SERVICE_UNAVAILABLE")
 
     return json_response(200, {"status": "ok"}, head=head)
-
-
-def not_found(request, exception):
-    """Manejador global de 404: responde JSON en vez de la página de Django."""
-    return json_response(404, {"error": "Not found"}, head=request.method == "HEAD")
 
 
 def demo(request, *, partial):
@@ -116,7 +102,7 @@ def demo(request, *, partial):
 
     # GET devuelve el JSON y HEAD devuelve solo los encabezados.
     if request.method not in ("GET", "HEAD"):
-        return json_response(405, {"error": "Method not allowed"}, {"Allow": "GET, HEAD"})
+        return error_response(request, 405, "METHOD_NOT_ALLOWED", extra_headers={"Allow": "GET, HEAD"})
 
     # El adaptador carga el ejemplo T4 y json_response lo envía con estado 200.
     return json_response(200, fake_completion(partial=partial), head=request.method == "HEAD")

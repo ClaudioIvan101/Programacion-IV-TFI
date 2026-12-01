@@ -123,6 +123,9 @@ class StructuredCompletionsTests(SimpleTestCase):
     def assert_error(self, response, status, code, request_id=REQUEST_ID):
         """Comprueba el sobre de error uniforme del contrato T4."""
         self.assertEqual(response.status_code, status)
+        if request_id is None:
+            request_id = response.headers.get("X-Request-Id")
+            self.assertRegex(request_id, r"^[0-9a-f-]{36}$")
         self.assertEqual(response.headers.get("X-Request-Id"), request_id)
         self.assertEqual(
             response.json()["error"],

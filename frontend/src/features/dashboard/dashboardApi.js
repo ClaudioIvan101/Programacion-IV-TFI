@@ -1,3 +1,5 @@
+import { apiResponseError } from '../../apiResponseError.js';
+
 export function leadLabel({ name, email, phone }) {
   return name || email || phone || 'Interesado sin nombre';
 }
@@ -29,9 +31,7 @@ export function dashboardApi(token, onUnauthorized, fetcher = fetch) {
           : 'La conversación cambió. Actualice el historial antes de volver a enviar.',
         503: unavailable ?? 'El servicio no está disponible.',
       };
-      throw Object.assign(new Error(messages[response.status] ?? 'No se pudo completar la operación.'), {
-        status: response.status,
-      });
+      throw await apiResponseError(response, 'No se pudo completar la operación.', messages[response.status]);
     }
     return response.json();
   }

@@ -1,3 +1,5 @@
+import { HttpError } from '../http/HttpError.js';
+
 export function createReadinessController(checkReadiness = async () => false) {
   return async function getReadiness(req, res) {
     res.set('Cache-Control', 'no-store');
@@ -6,6 +8,6 @@ export function createReadinessController(checkReadiness = async () => false) {
     } catch {
       // Un fallo interno nunca debe exponer detalles de conexión.
     }
-    return res.status(503).json({ status: 'unavailable' });
+    throw new HttpError(503);
   };
 }

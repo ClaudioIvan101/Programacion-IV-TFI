@@ -1,3 +1,5 @@
+import { apiResponseError } from '../../apiResponseError.js';
+
 const errors = {
   400: 'Revisa los datos del usuario.',
   401: 'La sesión venció. Inicia sesión nuevamente.',
@@ -20,9 +22,7 @@ export function createUsersApi(accessToken, onUnauthorized, fetchImpl = fetch) {
 
     if (!response.ok) {
       if (response.status === 401 && !signal?.aborted) onUnauthorized?.();
-      const error = new Error(errors[response.status] ?? 'No se pudo completar la operación de usuarios.');
-      error.status = response.status;
-      throw error;
+      throw await apiResponseError(response, 'No se pudo completar la operación de usuarios.', errors[response.status]);
     }
     return response.json();
   }

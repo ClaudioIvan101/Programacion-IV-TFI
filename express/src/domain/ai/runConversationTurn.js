@@ -133,7 +133,6 @@ export function makeRunConversationTurn({
       // 1. Espera los datos de Django ya validados por el cliente HTTP.
       responseBody = await aiGateway.structuredCompletion(request, {
         idempotencyKey: idempotencyKey ?? newId(),
-        requestId: newId(),
         deadline,
       });
     } catch (error) {
