@@ -106,6 +106,40 @@ Referencia: [inicio con Compose](https://docs.docker.com/reference/cli/docker/co
 
 ## Backend Express
 
+### Comandos de evaluación
+
+En una base PostgreSQL **aislada y descartable**, con las variables `PGHOST`,
+`PGPORT`, `PGDATABASE`, `PGUSER` y `PGPASSWORD` configuradas y Node 22.9+:
+
+```powershell
+cd express
+npm ci
+$env:NODE_ENV = 'test'
+$env:ALLOW_DEMO_SEED = 'yes'
+npm run setup
+npm run seed
+npm run lint
+npm run test:all
+```
+
+`setup` aplica migraciones y ejecuta el seed; `seed` no sobrescribe usuarios ni
+campañas existentes. Usar exclusivamente en una base de evaluación: crea cuentas
+ficticias `admin@example.invalid`, `supervisor@example.invalid` y
+`vendedor@example.invalid` con la contraseña **`Demo-Inmobiliaria-2026!`** y
+hash Argon2id. Si el correo ya existe, no cambia su contraseña. Para habilitar
+login se necesita `JWT_SECRET_HEX` válido; nunca usar esas cuentas en producción.
+
+`test:all` ejecuta suites de Express, frontend, Python y contratos; requiere las
+dependencias Python de `python/requirements.txt` y `contracts/requirements-test.txt`,
+y PostgreSQL de pruebas configurado para los tests de integración. Definir
+`PYTHON` con la ruta del intérprete del entorno virtual si no es `python`.
+Los tests adicionales Node del profesor pueden ubicarse en
+`express/tests/evaluation/`; el ejecutor los incluye si existe esa carpeta.
+Estos comandos no preparan Docker automáticamente.
+
+Documentación: [modelo](docs/modelo.md), [ADR](docs/adr/README.md),
+[API](docs/api.md), [mediciones](docs/mediciones.md) y [ataque](docs/ataque.md).
+
 Requiere Node.js 22.9 o superior. Para ejecutar Express fuera de Docker,
 definir `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` y `PGPASSWORD` para una
 instancia PostgreSQL accesible. Desde la raíz del repositorio:

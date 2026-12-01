@@ -4,7 +4,7 @@ Una **campaña** identifica una iniciativa comercial. Sus canales indican por d�
 
 ## Modelo persistido en PostgreSQL
 
-El diagrama muestra las relaciones definidas por las migraciones. `USERS` se mantiene separado: no existe una relación persistida entre las cuentas internas y las campañas o los formularios.
+El diagrama resume relaciones definidas por las migraciones 001–011.
 
 ```mermaid
 erDiagram
@@ -13,6 +13,14 @@ erDiagram
     }
     CAMPAIGNS ||--o{ CAMPAIGN_CHANNELS : "admite"
     CAMPAIGNS o|..o{ FORMS : "agrupa"
+    CAMPAIGNS o|--o{ LEADS : "origen"
+    FORMS o|--o{ LEADS : "formulario"
+    LEADS ||--o{ CONVERSATIONS : "tiene"
+    CONVERSATIONS ||--o{ MESSAGES : "contiene"
+    LEADS ||--o{ LEAD_QUALIFICATIONS : "recibe"
+    LEAD_SCORING_RULE_SETS ||--o{ LEAD_QUALIFICATIONS : "version"
+    LEADS ||--o| LEAD_ASSIGNMENTS : "asignacion"
+    USERS ||--o{ LEAD_ASSIGNMENTS : "vendedor"
 ```
 
 ### Diccionario de datos
@@ -24,7 +32,18 @@ erDiagram
 | Formulario (`forms`) | `id` (UUID, PK), `name`, `created_at` | `campaign_id` (UUID, FK) | Nombre no vacío. Si tiene campaña, esta debe existir. |
 | Usuario interno (`users`) | `id` (UUID, PK), `name`, `email`, `password_hash`, `role`, `status`, `created_at`, `updated_at` | — | Correo único sin distinguir mayúsculas y minúsculas; roles `administrador`, `supervisor` y `vendedor`. Se guarda el hash, no la contraseña, y el hash no se expone en las respuestas de usuario. |
 
-Los campos de fecha usan `TIMESTAMPTZ`. En el diagrama, una campaña puede no tener canales o formularios; un canal asociado siempre pertenece a una campaña, y un formulario puede existir sin campaña.
+| Lead (`leads`) | `id`, `status`, `created_at`, `custom_checks` | Contacto, origen, necesidades, zona, financiación, presupuesto y urgencia | FKs opcionales a campañas y formularios; par campaña/canal referencia `campaign_channels`; moneda `ARS`/`USD` requiere monto. |
+| Conversación (`conversations`) | `id`, `lead_id`, `created_at` | `context` JSONB | FK a lead. |
+| Mensaje (`messages`) | `id`, `conversation_id`, `role`, `content`, `created_at` | `turn_result` JSONB | FK a conversación, rol `lead` o `assistant`; contenido no vacío y hasta 4000 caracteres. |
+| Reglas (`lead_scoring_rule_sets`) | `version`, `threshold`, `rules`, `status`, `created_at` | `name`, `discard_threshold` | Versiones identity; reglas JSON array de 1 a 25; índice único parcial para una versión activa. |
+| Calificación (`lead_qualifications`) | `id`, `lead_id`, `rule_set_version`, `decision`, `breakdown`, `created_at` | `score` | FK al lead y versión; `pending` equivale a score nulo. |
+| Asignación (`lead_assignments`) | IDs de lead, vendedor, asignador y calificación; estado y cantidad de intentos | Fecha de primer contacto y de envío | Un lead por asignación; intentos entre 0 y 3; FKs a usuarios y calificación. |
+| Idempotencia (`idempotency_records`) | `scope`, `actor_scope`, `idempotency_key`, hash, estado y fechas | Estado y cuerpo de respuesta | PK compuesta por operación, actor y clave; estado `in_progress` o `completed`. |
+
+Los campos de fecha usan `TIMESTAMPTZ`. Los índices explícitos incluyen
+`users_email_unique`, `conversations_lead_id_idx`, `messages_conversation_history_idx`,
+`lead_qualifications_history_idx`, `lead_assignments_seller_idx` y
+`lead_scoring_rule_sets_one_active_idx`. Las PK y restricciones `UNIQUE` también generan índices.
 
 ### Estados persistidos
 
@@ -33,11 +52,11 @@ Los campos de fecha usan `TIMESTAMPTZ`. En el diagrama, una campaña puede no te
 | Campaña | `draft`, `active`, `paused`, `completed` | `draft` |
 | Usuario | `active`, `inactive` | `active` |
 
-Estas restricciones definen valores, no transiciones ni permisos. [Captación](../express/docs/capture-auth.md) requiere un JWT válido y un administrador activo. Las rutas protegidas de usuarios siguen denegadas hasta integrar su autorización.
+Estas restricciones definen valores, no transiciones ni permisos. [Captación](../express/docs/capture-auth.md) requiere un JWT válido y un administrador activo.
 
-## Prospectos y calificación: modelo conceptual
+## Prospectos y calificación
 
-Este diagrama expresa relaciones de negocio previstas, **no claves foráneas ni tablas implementadas**. Los nombres de estados acordados tampoco son todavía identificadores de persistencia.
+El esquema persistido incluye las tablas y claves foráneas detalladas arriba.
 
 ```mermaid
 erDiagram
@@ -54,7 +73,7 @@ El [contrato de origen](../express/docs/capture-origin.md) usa `campaignId` (UUI
 - Si se informan campaña y formulario, el formulario debe pertenecer a esa campaña.
 - Si se informan campaña y canal, ese canal debe estar asociado a la campaña.
 
-Express deberá comprobar estas combinaciones al registrar un prospecto. Que cada referencia exista no demuestra que sean compatibles entre sí. La representación en PostgreSQL y sus restricciones siguen pendientes de definición.
+La base comprueba la relación campaña/canal; el repositorio de leads comprueba la pertenencia del formulario a la campaña cuando se informan ambos.
 
 ### Estados e invariantes del negocio
 
