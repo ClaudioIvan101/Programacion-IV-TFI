@@ -1,13 +1,13 @@
 # Decisiones de arquitectura
 
-Pendientes de redactar. Estos números no representan decisiones aprobadas.
+La lista indica qué documentos están redactados. El estado de cada decisión figura en su ADR.
 
 - [ ] ADR-001
 - [ ] ADR-002
-- [ ] ADR-003
+- [x] [ADR-003 — JWT y autorización](ADR-003-jwt-y-autorizacion.md)
 - [ ] ADR-004
 - [ ] ADR-005
-- [ ] ADR-006
+- [x] [ADR-006 — AI Gateway](ADR-006-ai-gateway.md)
 
 ## Plantilla
 

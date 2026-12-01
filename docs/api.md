@@ -1,19 +1,61 @@
-# API principal
+# API de LeadQual
 
-| Método y ruta | Descripción | Respuesta |
-| --- | --- | --- |
-| `GET /health` | Indica que Express está activo. | `200` con el estado y el tiempo de actividad. |
-| `GET /ready` | Verifica la conexión a PostgreSQL y el esquema requerido. | `200` con `{"status":"ok"}` o `503` con el sobre de error. |
+Las rutas de este documento son las de Express. El frontend agrega `/api` en el proxy Nginx. Las rutas internas usan `Authorization: Bearer <JWT de usuario>`. Los identificadores de entidad son UUID salvo `:version`, que es un entero. Los cuerpos JSON tienen un tope de 100 KiB. [Matriz de roles y acceso por recurso](../README.md#seguridad-y-permisos) · [ADR de autenticación](adr/ADR-003-jwt-y-autorizacion.md)
 
-## Correlación de solicitudes
+## Endpoints
 
-La API acepta un UUID en `X-Request-Id`. Express lo conserva si es válido y genera un UUID nuevo si el encabezado falta o es inválido. Devuelve `X-Request-Id` en respuestas exitosas y de error. Cuando llama a Django para resolver un turno, propaga el mismo ID. La clave de idempotencia conserva su función de identificar operaciones repetidas.
+**A** es administrador, **S** supervisor y **V** vendedor. **V propio** indica que la ruta devuelve o modifica solo sus recursos asignados. La columna de errores recoge los casos propios de la ruta. En rutas internas también aplican `401` y `403`. Pueden ocurrir `413` ante un cuerpo demasiado grande y `500` ante un fallo inesperado.
 
-El POST interno T4 sigue exigiendo un `X-Request-Id` válido en la entrada. Si el gateway rechaza una solicitud sin ID válido, genera un UUID para su respuesta y sus logs. [Contrato OpenAPI del gateway](../contracts/ai-gateway.openapi.yaml)
+| Método y ruta | Acceso | Entrada y respuesta | Errores propios |
+| --- | --- | --- | --- |
+| `GET /` | Público | `200`, identificación de la API | — |
+| `GET /health` | Público | `200`, `status` y `uptime` en segundos | — |
+| `GET /ready` | Público | `200` si PostgreSQL responde y registra el esquema requerido | `503` si falta disponibilidad o esquema |
+| `POST /auth/login` | Público | `email`, `password`. `200` con `accessToken`, `tokenType` y `expiresIn` en segundos | `400`, `401` credenciales inválidas o cuenta inactiva, `415`, `429`, `503` login deshabilitado |
+| `GET /users` | A | `200`, usuarios | `400` |
+| `GET /users/:id` | A | `200`, usuario | `400`, `404` |
+| `POST /users` | A | `name`, `email`, `password`, `role`. `201`, usuario creado | `400`, `409` correo o clave en conflicto, `415` |
+| `GET /campaigns` | A, S | Query `page` y `limit`. `200`, `data` y `pagination` | `400` |
+| `GET /campaigns/:id` | A, S | `200`, campaña | `400`, `404` |
+| `POST /campaigns` | A | `name`, `objective` y estado o fechas opcionales. `201`, campaña | `400`, `409` clave, `415`, `422` regla de campaña |
+| `GET /campaigns/:id/channels` | A | `200`, canales | `400`, `404` |
+| `POST /campaigns/:id/channels` | A | `channel` es `form` o `simulated_messaging`. `201`, canal asociado | `400`, `404`, `409` duplicado o clave, `415` |
+| `GET /campaigns/:id/forms` | A | `200`, formularios de la campaña | `400`, `404` |
+| `GET /forms` | A | `200`, formularios internos | `400` |
+| `GET /forms/:id` | A | `200`, formulario | `400`, `404` |
+| `POST /forms` | A | `name` y `campaignId` opcional. `201`, formulario | `400`, `404`, `409` clave, `415` |
+| `GET /public/forms/:id` | Público | `200`, nombre del formulario disponible | `400`, `404`, `409` formulario deshabilitado, `429` |
+| `POST /public/forms/:id` | Público | `name`, email o teléfono y `needs` opcional. `201`, `{"received":true}` | `400`, `409` formulario no disponible o clave en conflicto, `415`, `429` |
 
-## Errores HTTP
+| Método y ruta | Acceso | Entrada y respuesta | Errores propios |
+| --- | --- | --- | --- |
+| `GET /leads` | A, S, V propio | `200`, leads visibles | `400` |
+| `GET /leads/:leadId` | A, S, V propio | `200`, lead visible | `400`, `404` |
+| `POST /leads` | A | Nombre, email o teléfono válido, origen y datos comerciales opcionales. `201`, lead | `400`, `409` clave de registro, `415` |
+| `GET /leads/:leadId/conversations` | A, S, V propio | `200`, conversaciones del lead | `400`, `404` |
+| `POST /leads/:leadId/conversations` | A | Cuerpo `{}`. `201`, conversación | `400`, `404`, `409` clave, `415` |
+| `GET /conversations/:conversationId` | A, S, V propio | `200`, conversación | `400`, `404` |
+| `GET /conversations/:conversationId/messages` | A, S, V propio | `200`, mensajes. Solo A recibe `turnResult` | `400`, `404` |
+| `GET /conversations/:conversationId/messages/:messageId` | A, S, V propio | `200`, mensaje de esa conversación | `400`, `404` |
+| `POST /conversations/:conversationId/messages` | A | `role` (`lead` o `assistant`) y `content`. `201`, mensaje | `400`, `404`, `409` clave, `415` |
+| `GET /conversations/:conversationId/context` | A | `200`, contexto del turno | `400`, `404` |
+| `POST /conversations/:conversationId/turn` | A | `content` con texto del lead, hasta 4.000 caracteres. `200`, turno guardado o revisión humana | `400`, `404`, `409`, `415`, `429`, `502`–`504` según el fallo |
+| `PATCH /leads/:leadId/qualification-data` | A | Datos para calificar el lead. `200`, datos guardados | `400`, `404`, `415` |
+| `PATCH /leads/:leadId/conversations/:conversationId/qualification-data` | A | Datos para calificar con la conversación indicada. `200`, datos guardados | `400`, `404`, `415` |
+| `GET /lead-scoring-rule-sets` | A | `200`, versiones de reglas | `400` |
+| `POST /lead-scoring-rule-sets` | A | `threshold`, `rules` y opciones de calificación. `201`, versión publicada | `400`, `409` clave, `415` |
+| `POST /lead-scoring-rule-sets/:version/activate` | A | `200`, versión activada | `400`, `404`, `409` clave |
+| `GET /leads/:leadId/qualifications` | A, S, V propio | `200`, historial de calificación | `400`, `404` |
+| `POST /leads/:leadId/qualifications` | A | `ruleSetVersion`. `201`, calificación calculada | `400`, `404`, `409` clave, `415` |
+| `GET /assignments` | A, S, V propio | `200`, listado con `canManage` y `assignments` | `400` |
+| `GET /assignments/options` | A, S | `200`, opciones elegibles | `400` |
+| `POST /assignments` | A, S | `leadId`, `sellerId`. `201` nueva o `200` por asignación existente al mismo vendedor | `400`, `404`, `409` conflicto de asignación o clave, `415` |
+| `POST /assignments/:id/retry` | A, S | `200`, registro de la derivación luego del reintento | `400`, `404`, `409` aviso no reintentable o clave |
+| `POST /assignments/:id/first-contact` | V propio | `200`, registro del primer contacto | `400`, `404`, `409` clave |
 
-Express y Django usan el siguiente objeto. `error.request_id` coincide con `X-Request-Id`. En una respuesta a `HEAD` se conserva el encabezado y se omite el cuerpo.
+## Errores y correlación
+
+Express y Django devuelven un sobre JSON. El cliente puede decidir por estado y `error.code`. El mensaje público está separado del error interno.
 
 ```json
 {
@@ -25,28 +67,28 @@ Express y Django usan el siguiente objeto. `error.request_id` coincide con `X-Re
 }
 ```
 
-El cliente puede usar el estado HTTP y el código para decidir qué hacer. El mensaje es texto seguro para mostrar. Los encabezados de protocolo se conservan cuando corresponden, incluidos `WWW-Authenticate`, `Allow`, `Retry-After` y los encabezados de límite de tasa.
-
 | Estado | Código común en Express |
 | --- | --- |
-| 400, 401, 403, 404, 405 | `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `METHOD_NOT_ALLOWED` |
+| 400, 401, 403, 404 | `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND` |
 | 409, 413, 415, 422, 429 | `CONFLICT`, `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `VALIDATION_FAILED`, `RATE_LIMITED` |
 | 500, 502, 503, 504 | `INTERNAL_ERROR`, `BAD_GATEWAY`, `SERVICE_UNAVAILABLE`, `DEADLINE_EXCEEDED` |
 
-T4 conserva sus códigos específicos, como `IDEMPOTENCY_CONFLICT` e `INVALID_PROVIDER_RESPONSE`. [Errores y reintentos del gateway](../contracts/README.md#errores)
+Express conserva un UUID válido recibido en `X-Request-Id` o genera uno. Lo devuelve en respuestas de aplicación y lo propaga a Django en el turno. `error.request_id` coincide con ese encabezado. `HEAD` conserva los encabezados y omite el cuerpo. Las rutas protegidas conservan el desafío `WWW-Authenticate: Bearer` cuando corresponde.
 
-## Logs HTTP
+Los logs JSON de Express y Django se buscan por `correlationId`. `http.request` contiene estado y duración, y `http.error` contiene estado y código. Se registran metadatos y se omiten cuerpos, encabezados con credenciales, consultas, datos sensibles y stacks. Nginx registra el mismo ID si alcanza a recibirlo de Express. Un error del propio proxy puede devolver un formato distinto.
 
-Cada servicio emite una línea JSON por solicitud. Ante un error emite otra línea con el código. Se pueden buscar ambas por `correlationId`, el mismo UUID que recibe el cliente.
+## Idempotencia y límites HTTP
 
-```json
-{"timestamp":"2026-12-01T18:00:00.000Z","service":"express","correlationId":"8e76b390-b948-4a72-9db7-82af3325c910","method":"POST","event":"http.error","level":"warn","status":400,"code":"INVALID_REQUEST"}
-```
+`Idempotency-Key` es opcional donde se aplica el middleware de escrituras. Acepta 1 a 128 caracteres ASCII de letras, dígitos, guion y guion bajo. La misma clave y contenido recuperan una respuesta exitosa guardada para el mismo método, ruta e identidad. Un cuerpo distinto o una operación pendiente pueden dar `409`. El alta interna `POST /leads` usa su propio mecanismo de registro y exige UUID si se proporciona la clave.
 
-`http.request` agrega `durationMs`. Express registra `aborted` si la conexión se cerró antes de terminar. Los logs de aplicación usan campos permitidos y omiten rutas, parámetros, cuerpos, encabezados, credenciales, tokens, datos personales y el error original. El registro de acceso del proxy usa el ID de la respuesta de Express, el estado y el tiempo. Si el transporte ya envió el encabezado y parte del cuerpo, el error se registra y se cierra la conexión.
+Login, captación pública y turno de IA tienen límites separados por IP vista por Express y por proceso. Los valores predeterminados son **10**, **60** y **60** solicitudes respectivamente en **60 segundos**. El límite de tasa devuelve `429` con `Retry-After`, `RateLimit` y `RateLimit-Policy`. [Configuración de seguridad](../express/docs/security.md#configuration)
 
-## Cuotas del turno de IA
+## Turno de IA
 
-`POST /conversations/:conversationId/turn` comprueba los tokens acumulados de esa conversación y los mensajes y costo estimado acumulados del lead. Un `429` indica que el turno no entró en el presupuesto. El mensaje identifica el límite y orienta a revisión humana. Cuando el gateway se satura o falla durante un turno admitido, se conserva el flujo de revisión humana.
+- El éxito contiene `assistantMessage`, `nextQuestionKey`, `missingFields`, `context` y `needsBudgetCurrencyClarification`. Las preguntas salen de un catálogo. Los nuevos datos de operación, monto y plazo se contrastan con líneas declarativas `Operación:`, `Presupuesto:`, `Moneda:` o `Plazo:`. El contacto se gestiona por formulario.
+- Ante un fallo de proveedor cubierto, Express guarda el mensaje y devuelve `200` con `assistantMessage` y `humanReviewRequired: true`. La falta de configuración del turno devuelve `503`. Una escritura que perdió la versión de la conversación devuelve `409`.
+- El presupuesto usa valores configurables. De forma predeterminada admite **500.000 tokens por conversación**, **40 mensajes de IA por lead** y **USD 0,25 de costo estimado por lead**. Express reserva en PostgreSQL antes de invocar el gateway. Si no queda capacidad, devuelve `429` con el mensaje de la cuota y no llama a Django. Ese rechazo es distinto del límite HTTP por IP.
+- El turno de Express tiene **10 s** de plazo y solicita hasta **1.024 tokens de salida por intento**. La entrada T4 se acota a **40 mensajes y 100 KiB**. El gateway usa el último mensaje del lead para invocar al proveedor y permite un reintento de la salida inválida. Limita a **4** llamadas concurrentes por proceso de manera predeterminada.
+- La misma clave y contenido recuperan el turno persistido. Una reserva sin telemetría conserva su costo estimado y evita un despacho doble con la misma clave. [Configuración y unidades](../.env.example) · [ADR del gateway](adr/ADR-006-ai-gateway.md)
 
-Un cliente puede reenviar `Idempotency-Key` con el mismo contenido para recuperar un turno guardado. Si esa operación sigue pendiente o cambia el contenido, recibe `409`. Un intento admitido antes de un fallo incierto mantiene su reserva. El frontend reintenta una vez tras un fallo de transporte con la misma clave.
+Django expone `GET /health`, `GET /ready` y el `POST /v1/structured-completions` interno. Las dos sondas admiten `HEAD`. En desarrollo también se exponen `GET/HEAD /demo/complete` y `GET/HEAD /demo/partial`. T4 exige su JWT de servicio, `Idempotency-Key`, un `X-Request-Id` válido y `X-Deadline` con un plazo de hasta **15 s**. Si el gateway rechaza un ID ausente o inválido, genera el ID de la respuesta. El contrato propio enumera los códigos de error de T4. [OpenAPI interno](../contracts/ai-gateway.openapi.yaml)
