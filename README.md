@@ -123,6 +123,7 @@ $env:PGDATABASE = 'leadqual_eval_test'
 $env:PGUSER = 'eval_user'
 $env:PGPASSWORD = 'eval_local_password'
 $env:PYTHON = (Resolve-Path '.venv/Scripts/python.exe').Path
+$env:JWT_SECRET_HEX = node -p "require('node:crypto').randomBytes(32).toString('hex')"
 ```
 
 Esperar a que `docker exec leadqual-evaluation-db pg_isready -U eval_user -d leadqual_eval_test`
@@ -143,6 +144,11 @@ npm run seed
 npm run lint
 npm run test:all
 ```
+
+Para iniciar la API con esa configuración ejecutar `npm start` desde `express/`.
+`POST http://127.0.0.1:3000/auth/login` recibe `email` y `password` JSON. La
+interfaz requiere arrancar el frontend aparte; estos comandos preparan la API
+y la base, no levantan automáticamente la interfaz ni el gateway.
 
 `setup` aplica migraciones y ejecuta el seed; `seed` no sobrescribe usuarios ni
 campañas existentes. Usar exclusivamente en una base de evaluación: crea cuentas
