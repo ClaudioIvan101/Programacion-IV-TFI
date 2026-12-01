@@ -31,7 +31,6 @@ erDiagram
 | Canal de campaña (`campaign_channels`) | `campaign_id` (UUID, FK), `channel` | — | Solo `form` o `simulated_messaging`. El par `(campaign_id, channel)` es único. |
 | Formulario (`forms`) | `id` (UUID, PK), `name`, `created_at` | `campaign_id` (UUID, FK) | Nombre no vacío. Si tiene campaña, esta debe existir. |
 | Usuario interno (`users`) | `id` (UUID, PK), `name`, `email`, `password_hash`, `role`, `status`, `created_at`, `updated_at` | — | Correo único sin distinguir mayúsculas y minúsculas; roles `administrador`, `supervisor` y `vendedor`. Se guarda el hash, no la contraseña, y el hash no se expone en las respuestas de usuario. |
-
 | Lead (`leads`) | `id`, `status`, `created_at`, `custom_checks` | Contacto, origen, necesidades, zona, financiación, presupuesto y urgencia | FKs opcionales a campañas y formularios; par campaña/canal referencia `campaign_channels`; moneda `ARS`/`USD` requiere monto. |
 | Conversación (`conversations`) | `id`, `lead_id`, `created_at` | `context` JSONB | FK a lead. |
 | Mensaje (`messages`) | `id`, `conversation_id`, `role`, `content`, `created_at` | `turn_result` JSONB | FK a conversación, rol `lead` o `assistant`; contenido no vacío y hasta 4000 caracteres. |

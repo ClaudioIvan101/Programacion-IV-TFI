@@ -116,7 +116,7 @@ export function createMemoryLeadRepositories(state) {
     async get(id) { const row = assignments.get(id); return row ? assignmentView(row) : null; },
     async list(sellerId) { return [...assignments.values()].filter((a) => sellerId == null || a.sellerId === sellerId).sort((a, b) => b.assignedAt - a.assignedAt || a.id.localeCompare(b.id)).map(assignmentView); },
     async eligible() {
-      const eligibleLeads = [...leads.values()].filter((l) => l.status !== 'cerrado' && byLead(l.id)[0]?.decision === 'qualified' && ![...assignments.values()].some((a) => a.leadId === l.id)).sort(descending)
+      const eligibleLeads = [...leads.values()].filter((l) => l.status !== 'cerrado' && byLead(l.id)[0]?.decision === 'qualified' && ![...assignments.values()].some((a) => a.leadId === l.id)).sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
         .map((l) => ({ id: l.id, name: l.name, email: l.email, phone: l.phone, score: byLead(l.id)[0].score }));
       const sellers = [...users.values()].filter((u) => u.role === 'vendedor' && u.status === 'active').sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)).map(({ id, name }) => ({ id, name }));
       return clone({ leads: eligibleLeads, sellers });

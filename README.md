@@ -52,7 +52,7 @@ docker compose exec ai-gateway python -c "from urllib.request import urlopen; pr
 
 La primera ejecución puede descargar las imágenes. `db` y `ai-gateway` deben
 figurar como `healthy`. Ejecutar las migraciones antes de probar las rutas que
-usan datos. Express tiene `/health`; su `/ready` sigue pendiente de T5.
+usan datos. Express expone `/health` y `/ready`; este último comprueba PostgreSQL y las migraciones requeridas.
 La interfaz de Mailpit debe abrir en el puerto 8025. Si un puerto publicado ya
 está ocupado, usar otro puerto de host con un archivo Compose local de
 sobrescritura. Mantener `--quiet` al compartir la validación de la configuración
@@ -108,8 +108,29 @@ Referencia: [inicio con Compose](https://docs.docker.com/reference/cli/docker/co
 
 ### Comandos de evaluación
 
-En una base PostgreSQL **aislada y descartable**, con las variables `PGHOST`,
-`PGPORT`, `PGDATABASE`, `PGUSER` y `PGPASSWORD` configuradas y Node 22.9+:
+Para una copia limpia en Windows PowerShell, con Docker Desktop activo,
+Node 22.9+ y Python 3.13, desde la raíz del repositorio:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r python/requirements.txt -r contracts/requirements-test.txt
+npm ci --prefix frontend
+docker run -d --name leadqual-evaluation-db -e POSTGRES_DB=leadqual_eval_test -e POSTGRES_USER=eval_user -e POSTGRES_PASSWORD=eval_local_password -p 127.0.0.1::5432 postgres:16
+$port = (docker port leadqual-evaluation-db 5432).Split(':')[-1]
+$env:PGHOST = '127.0.0.1'
+$env:PGPORT = $port
+$env:PGDATABASE = 'leadqual_eval_test'
+$env:PGUSER = 'eval_user'
+$env:PGPASSWORD = 'eval_local_password'
+$env:PYTHON = (Resolve-Path '.venv/Scripts/python.exe').Path
+```
+
+Esperar a que `docker exec leadqual-evaluation-db pg_isready -U eval_user -d leadqual_eval_test`
+responda `accepting connections`. Si el nombre del contenedor ya existe, elegir
+otro: no eliminar recursos existentes. La contraseña mostrada es exclusivamente
+para esta base aislada y no debe reutilizarse en otros entornos.
+
+Después, con esa base PostgreSQL **aislada y descartable**:
 
 ```powershell
 cd express

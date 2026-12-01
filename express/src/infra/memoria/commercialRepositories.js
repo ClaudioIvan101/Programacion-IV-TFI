@@ -57,6 +57,7 @@ export function createMemoryCommercialRepositories() {
     },
     async listCampaignChannels(id) { return campaigns.has(id) ? [...(channels.get(id) ?? [])].sort() : null; },
     async createForm({ name, campaignId }) {
+      campaignId ??= null;
       if (campaignId !== null && !campaigns.has(campaignId)) throw new CampaignNotFoundError();
       const form = { id: randomUUID(), name, campaignId, createdAt: new Date() };
       forms.set(form.id, form); return copy(form);
