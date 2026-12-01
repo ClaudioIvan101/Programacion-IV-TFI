@@ -1,7 +1,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createApp } from "../../src/app.js";
+import { createApp, fetch } from "../helpers/authenticatedApp.js";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const missingId = "22222222-2222-4222-8222-222222222222";

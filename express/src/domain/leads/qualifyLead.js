@@ -216,7 +216,10 @@ export function scoreLead(lead, { threshold, discardThreshold = null, rules }) {
     if (rule.type === 'customCriteria') {
       const checks = lead.customChecks && typeof lead.customChecks === 'object' ? lead.customChecks : {};
       const key = rule.id ?? rule.name;
-      const met = Boolean(checks[key] ?? checks[rule.name]);
+      // A textual criterion may share a built-in property name; inherited
+      // members must never count as evidence that the criterion was checked.
+      const ownCheck = (name) => Object.hasOwn(checks, name) ? checks[name] : undefined;
+      const met = (ownCheck(key) ?? ownCheck(rule.name)) === true;
       return {
         type: rule.type,
         ...(rule.id && { id: rule.id }),
@@ -260,6 +263,6 @@ export function makeQualificationUseCases({ qualificationRepository }) {
       }
       return qualificationRepository.recordQualification(leadId, ruleSetVersion, scoreLead);
     },
-    listQualifications: async (leadId) => qualificationRepository.listQualifications(leadId),
+    listQualifications: async (leadId, actor) => qualificationRepository.listQualifications(leadId, actor),
   };
 }

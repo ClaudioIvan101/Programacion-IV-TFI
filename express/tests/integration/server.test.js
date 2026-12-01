@@ -10,17 +10,21 @@ function runServer(script) {
     env: { ...process.env, HOST: "127.0.0.1", PORT: "0", NODE_ENV: "test",
       PGHOST: "127.0.0.1", PGPORT: "5432", PGDATABASE: "test", PGUSER: "test", PGPASSWORD: "test" },
     encoding: "utf8",
-    timeout: 5000,
+    // Native hashing/security dependencies and concurrent suites need startup headroom.
+    timeout: 15000,
   });
 }
 
 test("startup reports the actual port assigned by the operating system", () => {
   const result = runServer(`
     const { default: server } = await import(${serverPath});
-    server.on("listening", () => {
+    const closeListeningServer = () => {
       console.log("Actual port:", server.address().port);
       server.close();
-    });
+    };
+    // A dynamic import can resolve after the server has already emitted listening.
+    if (server.listening) closeListeningServer();
+    else server.once("listening", closeListeningServer);
   `);
   assert.equal(result.error, undefined);
   assert.equal(result.status, 0, result.stderr);

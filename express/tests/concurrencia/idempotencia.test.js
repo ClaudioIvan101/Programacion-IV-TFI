@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createApp } from '../../src/app.js';
+import { createApp, fetch } from '../helpers/authenticatedApp.js';
 import { makeCreateLead } from '../../src/domain/leads/createLead.js';
 import { makeRunConversationTurn } from '../../src/domain/ai/runConversationTurn.js';
 import { makeAssignmentUseCases } from '../../src/domain/assignments/assignmentUseCases.js';

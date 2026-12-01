@@ -6,7 +6,7 @@ import { hashPassword, verifyPassword } from '../../src/infra/passwordHasher.js'
 import { createPostgresUserRepository } from '../../src/infra/userRepository.js';
 import { DuplicateEmailError } from '../../src/domain/users/createUser.js';
 
-test('scrypt utiliza salts diferentes y verifica contraseñas', async () => {
+test('Argon2id utiliza salts diferentes y verifica contraseñas', async () => {
   const first = await hashPassword('una contraseña segura');
   const second = await hashPassword('una contraseña segura');
   assert.notEqual(first, second);

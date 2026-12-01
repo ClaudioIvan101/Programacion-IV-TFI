@@ -126,13 +126,13 @@ export function createPostgresQualificationRepository(pool) {
       });
     },
 
-    async listQualifications(leadId) {
+    async listQualifications(leadId, actor) {
       // El LEFT JOIN distingue un lead ausente de un historial todavía vacío.
       const { rows } = await pool.query(
         `SELECT ${qualificationColumns} FROM leads l
          LEFT JOIN lead_qualifications q ON q.lead_id = l.id
-         WHERE l.id = $1 ORDER BY q.created_at DESC, q.id DESC`,
-        [leadId],
+         WHERE l.id = $1 AND ${actor?.role === 'vendedor' ? 'EXISTS (SELECT 1 FROM lead_assignments a WHERE a.lead_id = l.id AND a.seller_id = $2)' : '$2::uuid IS NULL'} ORDER BY q.created_at DESC, q.id DESC`,
+        [leadId, actor?.role === 'vendedor' ? actor.id : null],
       );
       if (rows.length === 0) return null;
       return rows[0].id === null ? [] : rows;
