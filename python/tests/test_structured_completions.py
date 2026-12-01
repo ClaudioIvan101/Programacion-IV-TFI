@@ -424,6 +424,7 @@ class StructuredCompletionsTests(SimpleTestCase):
                 if index == 1:
                     self.assert_error(response, 502, "INVALID_PROVIDER_RESPONSE")
                     self.assertEqual(call.call_count, 2)
+                    self.assertNotIn("X-AI-Proposal", response.headers)
                 else:
                     self.assertEqual(response.status_code, 200)
                     self.assertEqual(call.call_count, 1)
@@ -433,6 +434,7 @@ class StructuredCompletionsTests(SimpleTestCase):
                     ))
                     self.assertEqual(safe["next_question_key"], "presupuesto")
                     self.assertNotIn("TEST_", response.content.decode())
+                    self.assertEqual(response["X-AI-Proposal"], "redacted,redacted,redacted,redacted")
                 sent = json.loads(call.call_args.args[0].data)
                 model_input = json.loads(sent["input"])
                 self.assertEqual(model_input["messages"], [{"role": "lead", "content": message}])
@@ -496,3 +498,38 @@ class StructuredCompletionsTests(SimpleTestCase):
         request["messages"] = [{"role": "lead", "content": "Mi presupuesto es de 80.000,50 USD."}]
         result = self.post(request, headers={"Idempotency-Key": "natural-decimal"}).json()["data"]
         self.assertEqual(result["extracted_data"]["presupuesto"], {"monto": 80000.50, "moneda": "USD"})
+
+
+    @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="test-key")
+    def test_gemini_omission_does_not_drop_an_explicit_amount_or_currency_follow_up(self):
+        request = example("request-partial")
+        request["context"] = dict.fromkeys(("contacto", "necesidades", "presupuesto", "urgencia"))
+        request["messages"] = [{"role": "lead", "content": (
+            "Quiero comprar una vivienda. Mi presupuesto es de 80 mil. Lo necesito este mes."
+        )}]
+        proposal = example("response-follow-up")["data"]
+        proposal["extracted_data"] = {
+            "contacto": {"nombre": "TEST_AUDIT_PRIVATE", "email": "test-audit@example.invalid", "telefono": None},
+            "necesidades": "compra", "presupuesto": None, "urgencia": "Este mes",
+        }
+        proposal["assistant_message"] = "TEST_AUDIT_PRIVATE"
+        upstream = json.dumps(proposal)
+        with patch("ai_gateway.infra.gemini_provider.urlopen", side_effect=lambda *_, **__: self.gemini_response(upstream)) as call:
+            first = self.post(request)
+            replay = self.post(request)
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(replay.content, first.content)
+            self.assertEqual(first["X-AI-Proposal"], "redacted,matched,omitted,matched")
+            self.assertEqual(replay["X-AI-Proposal"], first["X-AI-Proposal"])
+            self.assertNotIn("TEST_AUDIT_PRIVATE", first.content.decode())
+            data = first.json()["data"]
+            self.assertEqual(data["extracted_data"]["presupuesto"], {"monto": 80000, "moneda": None})
+            self.assertEqual(data["next_question_key"], "presupuesto")
+
+            request["context"] = data["extracted_data"]
+            request["messages"] = [{"role": "lead", "content": "En dólares."}]
+            second = self.post(request, headers={"Idempotency-Key": "audit-currency-follow-up"})
+            self.assertEqual(second.status_code, 200)
+            self.assertEqual(second["X-AI-Proposal"], "redacted,redacted,omitted,redacted")
+            self.assertEqual(second.json()["data"]["extracted_data"]["presupuesto"], {"monto": 80000, "moneda": "USD"})
+        self.assertEqual(call.call_count, 2)

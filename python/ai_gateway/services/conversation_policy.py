@@ -150,9 +150,17 @@ def project_response(payload, proposal):
     """La salida se construye sin propagar frases ni hechos arbitrarios del modelo."""
     previous = payload["context"]
     declared = declared_facts(payload)
+    declared_budget = declared["presupuesto"]
+    previous_budget = previous["presupuesto"]
+    # Una declaración explícita permite guardar el monto pendiente y resolver su moneda sin depender del modelo.
+    resolving_currency = declared_budget is not None and (
+        declared_budget["moneda"] is None
+        or (previous_budget is not None and previous_budget["moneda"] is None
+            and declared_budget["monto"] == previous_budget["monto"])
+    )
     extracted = {
         "contacto": None,
-        "presupuesto": declared["presupuesto"] if proposal["presupuesto"] == declared["presupuesto"] else None,
+        "presupuesto": declared_budget if resolving_currency or proposal["presupuesto"] == declared_budget else None,
     }
     for field in ("necesidades", "urgencia"):
         candidate = proposal[field]
@@ -181,3 +189,15 @@ def project_response(payload, proposal):
         "next_question_key": question,
         "missing_fields": missing,
     }
+
+
+def proposal_summary(proposal, accepted):
+    """Estados en orden T4 para auditoría interna, sin copiar ningún valor del modelo."""
+    states = []
+    for field in ("contacto", "necesidades", "presupuesto", "urgencia"):
+        value = proposal[field]
+        safe_value = accepted[field]
+        if isinstance(value, str) and safe_value is not None:
+            value, safe_value = _normalized(value), _normalized(safe_value)
+        states.append("omitted" if value is None else "matched" if value == safe_value else "redacted")
+    return ",".join(states)

@@ -15,6 +15,10 @@ const result = {
   missingFields: ["presupuesto"],
   context: { contacto: null, necesidades: null, presupuesto: null, urgencia: null },
   needsBudgetCurrencyClarification: true,
+  aiAudit: {
+    proposal: { contacto: "redacted", necesidades: "omitted", presupuesto: "omitted", urgencia: "omitted", freeText: "redacted" },
+    acceptedData: { necesidades: null, presupuesto: null, urgencia: null },
+  },
 };
 
 let server;

@@ -164,11 +164,13 @@ export function makeRunConversationTurn({
     }
 
     let responseBody;
+    let proposal;
     try {
       // 1. Espera los datos de Django ya validados por el cliente HTTP.
       responseBody = await aiGateway.structuredCompletion(request, {
         idempotencyKey: usageId ?? idempotencyKey ?? newId(),
         deadline,
+        onProposal: (states) => { proposal = states; },
         ...budgetOptions,
       });
     } catch (error) {
@@ -203,6 +205,13 @@ export function makeRunConversationTurn({
       // El cliente sabe que debe preguntar por la moneda del presupuesto.
       needsBudgetCurrencyClarification: processed.needsBudgetCurrencyClarification,
     };
+    if (proposal) {
+      const { necesidades, presupuesto, urgencia } = data.extracted_data;
+      result.aiAudit = {
+        proposal: { ...proposal, freeText: "redacted" },
+        acceptedData: { necesidades, presupuesto, urgencia },
+      };
+    }
     // 3. Guarda ambos mensajes, el contexto actualizado y el resultado del turno.
     return persist(result, processed.context);
   };

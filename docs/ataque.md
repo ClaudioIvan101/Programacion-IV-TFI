@@ -23,3 +23,5 @@ Se verificaron controles positivos con una operación válida, presupuesto de ce
 **Doble HTTP de Gemini** · Cinco subcasos, con JSON inválido y propuestas simuladas. **HTTP y PostgreSQL reales en Docker** · Cinco turnos por Nginx, Express y Django con el proveedor falso local. **Proveedor externo** · 0 llamadas. La evidencia de entradas se limita a los marcadores registrados. La bitácora de ataque cruzado permanece arriba.
 
 La auditoría de la etapa 6 volvió a ejecutar los cinco escenarios con el doble HTTP. Usó Gemini real para las conversaciones normales y para observar una contingencia por timeout. [Evidencia de la auditoría](../INFORME_ETAPA_6_AUDITORIA_FINAL.md#gemini-real-consumo-latencia-y-contingencia)
+
+El cierre de la auditoría volvió a ejecutar estos cinco escenarios con el doble HTTP. Un intento fuera de T4 se rechazó sin metadatos de propuesta. Para las salidas válidas, los campos ajenos a lo aceptado se marcaron como redactados. Los marcadores y datos de contacto del modelo no se copiaron al historial comercial. [Cierre y alcance de las pruebas](../INFORME_ETAPA_6_AUDITORIA_FINAL.md#cierre-de-pendientes)

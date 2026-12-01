@@ -16,6 +16,8 @@ export class AiGatewayError extends Error {
 }
 
 const uuid = z.string().uuid();
+const proposalFields = ['contacto', 'necesidades', 'presupuesto', 'urgencia'];
+const proposalStates = new Set(['omitted', 'matched', 'redacted']);
 
 // Los esquemas se suministran desde una fuente confiable en composición.
 // No se descargan referencias ni se mantiene una copia paralela en Zod.
@@ -50,7 +52,7 @@ export function createAiGatewayClient({ baseUrl, getServiceToken, schemas, fetch
   const endpoint = new URL('/v1/structured-completions', url);
 
   return {
-    async structuredCompletion(request, { idempotencyKey, requestId, deadline, inputTokenLimit, onUsage } = {}) {
+    async structuredCompletion(request, { idempotencyKey, requestId, deadline, inputTokenLimit, onUsage, onProposal } = {}) {
       requestId = getCorrelationId() ?? (requestId === undefined ? randomUUID() : requestId);
       if (!validateRequest(request) || typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(idempotencyKey) ||
           !uuid.safeParse(requestId).success || typeof deadline !== 'string' ||
@@ -121,6 +123,12 @@ export function createAiGatewayClient({ baseUrl, getServiceToken, schemas, fetch
         catch { throw new AiGatewayError('INVALID_RESPONSE'); }
         // 3. Comprueba con Ajv que los datos cumplan el esquema T4 de respuesta.
         if (!validateResponse(data)) throw new AiGatewayError('INVALID_RESPONSE');
+        if (onProposal && response.headers.get('x-request-id') === requestId) {
+          const states = response.headers.get('x-ai-proposal')?.split(',');
+          if (states?.length === proposalFields.length && states.every((state) => proposalStates.has(state))) {
+            onProposal(Object.fromEntries(proposalFields.map((field, index) => [field, states[index]])));
+          }
+        }
         return data;
       };
       try { return await Promise.race([operation(), timeout]); }

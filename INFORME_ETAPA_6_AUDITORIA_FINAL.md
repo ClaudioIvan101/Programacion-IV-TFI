@@ -63,9 +63,40 @@ Una corrida intermedia detectó que el smoke esperaba todavía la pregunta de mo
 | --- | --- |
 | Comando raíz y cobertura de asignaciones en CI | **Completado**. La suite usa un PostgreSQL efímero y CI activa la opción de asignaciones. |
 | Demo reproducible y colección versionada | **Verificado localmente** desde una base vacía migrada, con cuenta y datos sintéticos. Se agregó una [colección de peticiones](docs/leadqual-demo.http) para repetir los pasos del flujo. |
-| Gemini externo | **Verificado para el flujo normal con moneda explícita**. Persistencia, correlación, cuota y contingencia verificadas. Queda pendiente confirmar con Gemini que el monto sin moneda se conserva consistentemente. |
+| Gemini externo | **Verificado con moneda explícita y con aclaración en un turno posterior**. El cierre documenta ambas etapas de la extracción parcial. |
 | SQL por una ruta de búsqueda | **Pendiente**. La búsqueda por datos del lead es del frontend en el estado revisado. La suite conserva las pruebas de consultas parametrizadas. |
-| Historial de propuestas y acceso del lead | **Pendiente grupal**. Se persisten el mensaje del lead y la respuesta aprobada. El historial no distingue la propuesta bruta y el turno requiere administrador activo. |
+| Historial de propuestas y acceso del lead | **Cerrado el registro de propuestas con redacción**. El turno para el lead sin cuenta sigue pendiente grupal. El flujo auditado exige administrador activo. |
 | ADR restantes, modelo de dominio, carga, ataque cruzado y tag | **Pendientes grupales**. Se conservaron los documentos y mediciones existentes. [Inventario de la etapa 5](INFORME_ETAPA_5_DOCUMENTACION.md) |
 
 La rama queda preparada para un PR con estas limitaciones explícitas. La auditoría no fusionó cambios a develop.
+
+
+## Cierre de pendientes
+
+### Presupuesto y conversaciones naturales con Gemini real
+
+Con una respuesta T4 válida, el gateway conserva un monto declarado sin moneda aunque el proveedor lo omita. La aclaración reconocida de moneda se aplica al monto pendiente. La prueba automatizada fuerza la omisión en ambos turnos para verificar la corrección en condiciones reproducibles.
+
+La verificación en Edge usó Gemini 3.1 Flash-Lite, el proxy de la aplicación y PostgreSQL 16.13. Se ejecutaron dos turnos de inferencia con un lead sintético. La charla extrajo Compra y Este mes, mantuvo ambas al aclarar la moneda y permitió guardar una calificación **201**, regla **v1**, **2 puntos**, después de que el operador confirmó el borrador.
+
+| Mensaje o control | Resultado | X-Request-Id | Navegador / Express / Django | Tokens entrada / salida | Costo estimado |
+| --- | --- | --- | --- | --- | --- |
+| «Hola. Quiero comprar una vivienda. Mi presupuesto es de 80 mil. Lo necesito este mes.» | **200**, monto 80.000, moneda pendiente, pregunta de aclaración. | 096f244b-3f66-4478-8a57-6c23e099b912 | 1.774 / 1.725 / 1.507 ms | 271 / 207 | USD 0,00037825 |
+| «En dólares.» | **200**, monto 80.000 USD y contexto anterior conservado. | 521bd27a-d244-4635-9997-28bde378ceb1 | 1.584 / 1.527 / 1.359 ms | 271 / 186 | USD 0,00034675 |
+| Tercer mensaje | **429 RATE_LIMITED**, sin despacho a Django. | 149ff489-621b-40f0-aff8-6f480a10171f | 260 / 80 ms / — | — | — |
+
+PostgreSQL registró dos filas conciliadas, con **542 tokens de entrada, 393 de salida y USD 0,00072500 estimados**. Son cifras del cierre, calculadas con las tarifas configuradas y sin consultar la facturación del proyecto.
+
+### Propuesta del modelo y datos aceptados
+
+El historial administrativo muestra un registro por turno con estados de la propuesta original válida y los datos comerciales aceptados en ese turno. Conserva los estados omitido, coincidente o redactado por campo. El texto libre, los datos de contacto propuestos y los valores que no corresponden se excluyen del registro. La aplicación no crea propuestas históricas ni guarda las respuestas inválidas del modelo.
+
+En la prueba real, el primer turno registró la propuesta de presupuesto coincidente y el monto aceptado con moneda pendiente. En el segundo, Gemini volvió a proponer la operación y el plazo. Ambos campos quedaron redactados en el registro de ese turno, el contexto conservó los anteriores y solo se aceptó el presupuesto en USD. Se verificaron las dos filas con auditoría en PostgreSQL, el historial HTTP y el panel de historial de Edge. La suite comprobó acceso administrativo, rechazo de metadatos no correlacionados o fuera de formato y reintentos sin duplicar el registro. [Contrato del turno](docs/api.md#turno-de-ia)
+
+### Pruebas defensivas de inyección
+
+Pasaron los cinco escenarios de puntaje y rol, confidencialidad, descuento, derivación e historial con el doble HTTP de Gemini. Una salida fuera de T4 se rechazó sin registrar una propuesta. Las otras cuatro salidas pasaron por la proyección y se registraron como redactadas sin exponer los valores de prueba. Los cinco escenarios quedaron en simulación. Gemini real recibió los dos mensajes normales de la tabla. [Bitácora y cinco resultados](docs/ataque.md#regresión-defensiva-de-inyección-de-instrucciones)
+
+### Repetición de todas las suites
+
+El comando raíz npm test terminó con código **0** en Docker, con **301 pruebas y el smoke T4**. Express pasó 173/173, Django 59/59, contrato T4 16/16, frontend 49/49 y Factory 4/4. Django system check pasó y el smoke comprobó autenticación y correlación en los dos servicios. El alcance grupal pendiente se mantiene en la tabla anterior.

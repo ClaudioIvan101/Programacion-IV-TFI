@@ -156,3 +156,41 @@ test('la migración cuenta turnos históricos sin inventar consumo y excluye men
   assert.equal(lead.ai_previous_messages, 1);
   assert.equal((await client.query('SELECT * FROM ai_turn_usage')).rowCount, 0);
 });
+
+
+test('el historial conserva la propuesta redactada y los datos aceptados incluso en un reintento', async (t) => {
+  const { repository, first, pool } = await fixture(t);
+  const presupuesto = { monto: 80000, moneda: null };
+  const proposal = { contacto: 'redacted', necesidades: 'matched', presupuesto: 'omitted', urgencia: 'omitted' };
+  let calls = 0;
+  const run = makeRunConversationTurn({
+    conversationTurnRepository: createPostgresConversationTurnRepository(pool),
+    aiGateway: {
+      async structuredCompletion(_, { onUsage, onProposal }) {
+        calls++;
+        onUsage({ inputTokens: 7, outputTokens: 2 });
+        onProposal(proposal);
+        return {
+          data: {
+            assistant_message: '¿Tu presupuesto está en pesos argentinos o en dólares?',
+            extracted_data: { contacto: null, necesidades: 'Compra', presupuesto, urgencia: null },
+            summary: 'Datos declarados', next_question_key: 'presupuesto', missing_fields: ['presupuesto'],
+          },
+          usage: { input_tokens: 7, output_tokens: 2 }, model: 'test', latency_ms: 1,
+        };
+      },
+    },
+    budget: { repository, limits: parseAiLimits({}) },
+  });
+  const input = { conversationId: first, content: 'Quiero comprar. Mi presupuesto es de 80 mil.', idempotencyKey: 'audit-turn' };
+  const result = await run(input);
+  assert.deepEqual(result.aiAudit, {
+    proposal: { ...proposal, freeText: 'redacted' },
+    acceptedData: { necesidades: 'Compra', presupuesto, urgencia: null },
+  });
+  assert.deepEqual(result.context.presupuesto, presupuesto);
+  assert.deepEqual(await run(input), result);
+  assert.equal(calls, 1);
+  const { rows } = await pool.query('SELECT turn_result FROM messages WHERE conversation_id = $1 AND role = $2', [first, 'assistant']);
+  assert.deepEqual(rows, [{ turn_result: result }]);
+});

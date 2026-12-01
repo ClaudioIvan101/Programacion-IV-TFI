@@ -51,8 +51,8 @@ def structured_completions(request):
         return service_error_response(request, CompletionFailure("RATE_LIMITED", usage=ZERO_USAGE))
 
     if outcome == "replay":
-        response, reported = cached
-        return json_response(200, response, usage_headers(reported))
+        response, reported, proposal = cached
+        return json_response(200, response, {**usage_headers(reported), "X-AI-Proposal": proposal})
 
     try:
         # 2. Elige Gemini o el proveedor simulado según la configuración.
@@ -69,7 +69,7 @@ def structured_completions(request):
         if not PROVIDER_SLOTS.acquire(blocking=False):
             raise CompletionFailure("RATE_LIMITED", usage=ZERO_USAGE)
         try:
-            response, reported = complete(
+            response, reported, proposal = complete(
                 gateway_request.payload,
                 deadline_seconds=gateway_request.deadline_at - monotonic(),
                 provider=provider,
@@ -80,7 +80,7 @@ def structured_completions(request):
         finally:
             PROVIDER_SLOTS.release()
         DEFAULT_IDEMPOTENCY_STORE.complete(
-            gateway_request.idempotency_key, payload_hash, (response, reported)
+            gateway_request.idempotency_key, payload_hash, (response, reported, proposal)
         )
     except CompletionFailure as failure:
         DEFAULT_IDEMPOTENCY_STORE.release(gateway_request.idempotency_key)
@@ -90,7 +90,7 @@ def structured_completions(request):
         raise
 
     # 4. Envía a Express el JSON por HTTP con estado 200.
-    return json_response(200, response, usage_headers(reported))
+    return json_response(200, response, {**usage_headers(reported), "X-AI-Proposal": proposal})
 
 
 def probe(request, *, check_provider=False):
