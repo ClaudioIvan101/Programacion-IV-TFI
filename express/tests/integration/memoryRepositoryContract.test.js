@@ -35,6 +35,7 @@ test('contrato compartido de repositorios comerciales: memoria y PostgreSQL', { 
       assert.equal(await campaigns.findById(randomUUID()), null);
       await capture.addCampaignChannel(campaign.id, 'form');
       await assert.rejects(capture.addCampaignChannel(campaign.id, 'form'), DuplicateChannelError);
+      await assert.rejects(capture.addCampaignChannel(campaign.id, 'desconocido'), { code: '23514' });
       const form = await capture.createForm({ name: 'Formulario', campaignId: campaign.id });
       assert.deepEqual(await capture.listCampaignChannels(campaign.id), ['form']);
       assert.equal((await capture.listCampaignForms(campaign.id))[0].id, form.id);
@@ -46,6 +47,7 @@ test('contrato compartido de repositorios comerciales: memoria y PostgreSQL', { 
       const lead = await leads.createLead({ name: 'Ana', email: 'ana@example.invalid', campaignId: campaign.id, channel: 'form', formId: form.id });
       assert.equal((await leads.getLead(lead.id)).campaignId, campaign.id);
       const conversation = await leads.createConversation(lead.id);
+      await assert.rejects(leads.createMessage(conversation.id, { role: 'desconocido', content: 'Hola' }), { code: '23514' });
       assert.equal((await leads.listConversations(lead.id))[0].id, conversation.id);
       const initial = await turns.loadTurn(conversation.id);
       const saved = await turns.saveTurn({ conversationId: conversation.id, version: initial.version, leadContent: 'Hola', assistantContent: 'Buen día', context: {}, turnAt: new Date(), turnResult: {} });

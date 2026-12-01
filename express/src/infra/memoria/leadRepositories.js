@@ -52,6 +52,9 @@ export function createMemoryLeadRepositories(state) {
     async getConversationContext(id) { const item = conversations.get(id); return item ? { context: clone(item.context) } : null; },
     async createMessage(conversationId, { role, content }) {
       if (!conversations.has(conversationId)) return null;
+      if (!['lead', 'assistant'].includes(role) || typeof content !== 'string' || !content.trim() || [...content].length > 4000) {
+        const error = new Error('Mensaje inválido.'); error.code = '23514'; throw error;
+      }
       const item = { id: randomUUID(), conversationId, role, content, createdAt: new Date(), turnResult: null };
       messages.set(item.id, item); return messageView(item);
     },

@@ -50,6 +50,9 @@ export function createMemoryCommercialRepositories() {
   const captureRepository = {
     async addCampaignChannel(campaignId, channel) {
       if (!campaigns.has(campaignId)) throw new CampaignNotFoundError();
+      if (!['form', 'simulated_messaging'].includes(channel)) {
+        const error = new Error('Canal inválido.'); error.code = '23514'; throw error;
+      }
       const existing = channels.get(campaignId) ?? new Set();
       if (existing.has(channel)) throw new DuplicateChannelError();
       existing.add(channel); channels.set(campaignId, existing);
