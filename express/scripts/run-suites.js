@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const express = fileURLToPath(new URL('../', import.meta.url));
@@ -20,7 +21,18 @@ const jobs = [
 ];
 // Los evaluadores pueden dejar pruebas Node adicionales en tests/evaluation/.
 const evaluation = `${express}/tests/evaluation`;
-if (existsSync(evaluation)) jobs.push([process.execPath, ['--test', evaluation], express]);
+function discoverEvaluationFiles(directory) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return discoverEvaluationFiles(path);
+    return entry.isFile() && /\.(?:cjs|mjs|js)$/.test(entry.name) ? [path] : [];
+  });
+}
+if (existsSync(evaluation)) {
+  const files = discoverEvaluationFiles(evaluation);
+  if (files.length) jobs.push([process.execPath, ['--test', ...files], express]);
+  else console.log('El directorio de evaluación no contiene archivos JavaScript.');
+}
 else console.log('Sin tests externos en express/tests/evaluation/.');
 let failed = false;
 for (const [command, args, cwd] of jobs) {
