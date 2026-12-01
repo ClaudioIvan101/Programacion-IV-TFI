@@ -146,3 +146,18 @@ failures remain exactly the missing-PostgreSQL-setting tests named above; no new
 candidate-caused failure occurred. Unrelated local acceptance files were unchanged.
 Correction source: `express/src/routes/qualification.js:10-17` and
 `express/src/domain/leads/qualifyLead.js` customCriteria own-boolean lookup.
+
+## PostgreSQL fixture correction after branch CI
+
+The first security-branch CI run (46584908056) reached PostgreSQL and exposed an
+isolated lead-test schema gap: administrator history selected `m.turn_result`,
+but that fixture had never applied migration008. The administrator projection
+already existed before security hardening; older anonymous test requests simply
+did not exercise it. Production authorization and SQL projection were not relaxed.
+
+The fixture now applies `008_add_message_turn_result.sql` and asserts the exact
+administrator response, including `turnResult: null` on legacy messages. A
+database-free regression checks that the fixture's actual migration list supplies
+the column required by the repository projection: RED before correction, GREEN
+afterward. Local security/history regressions were rerun; PostgreSQL-backed CI
+must confirm the updated isolated schema, not a locally mutated application DB.

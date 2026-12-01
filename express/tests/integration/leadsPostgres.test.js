@@ -8,6 +8,26 @@ import { makeCreateLead } from '../../src/domain/leads/createLead.js';
 import { createPostgresLeadRepository } from '../../src/infra/leadRepository.js';
 import { createPostgresPool } from '../../src/infra/postgres.js';
 
+const fixtureMigrations = [
+  '001_create_campaigns.sql',
+  '004_create_capture_sources.sql',
+  '005_create_leads_conversations_messages.sql',
+  '006_create_lead_qualifications.sql',
+  '008_add_message_turn_result.sql',
+  '010_expand_scoring_and_lead_fields.sql',
+];
+
+test('authenticated lead fixture includes the schema required by administrator message history', async () => {
+  const statements = [];
+  await createPostgresLeadRepository({ query: async (sql) => { statements.push(sql); return { rows: [] }; } })
+    .listMessages(randomUUID(), { includeTurnResult: true });
+  assert.match(statements[0], /m\.turn_result AS "turnResult"/);
+  const sql = await Promise.all(fixtureMigrations.map((file) =>
+    readFile(new URL(`../../database/migrations/${file}`, import.meta.url), 'utf8')));
+  assert.ok(sql.some((statement) => /ALTER TABLE messages\s+ADD COLUMN turn_result JSONB/i.test(statement)),
+    'The authenticated administrator projection requires the turn_result migration in this isolated schema');
+});
+
 test('API de leads, conversaciones y mensajes con PostgreSQL', { timeout: 15_000 }, async (t) => {
   const pool = createPostgresPool();
   const schema = `leads_test_${randomUUID().replaceAll('-', '')}`;
@@ -27,13 +47,7 @@ test('API de leads, conversaciones y mensajes con PostgreSQL', { timeout: 15_000
   client = await pool.connect();
   await client.query(`CREATE SCHEMA ${schema}`);
   await client.query(`SET search_path TO ${schema}`);
-  for (const file of [
-    '001_create_campaigns.sql',
-    '004_create_capture_sources.sql',
-    '005_create_leads_conversations_messages.sql',
-    '006_create_lead_qualifications.sql',
-    '010_expand_scoring_and_lead_fields.sql',
-  ]) {
+  for (const file of fixtureMigrations) {
     await client.query(await readFile(new URL(`../../database/migrations/${file}`, import.meta.url), 'utf8'));
   }
 
@@ -186,7 +200,10 @@ test('API de leads, conversaciones y mensajes con PostgreSQL', { timeout: 15_000
     const reply = await request(messagesPath, 201, { role: 'assistant', content: '¿En qué zona?' });
     assert.equal(incoming.conversationId, conversation.id);
     assert.equal(incoming.content, validMessage.content);
-    assert.deepEqual(await request(messagesPath, 200), [incoming, reply]);
+    assert.deepEqual(await request(messagesPath, 200), [
+      { ...incoming, turnResult: null },
+      { ...reply, turnResult: null },
+    ]);
     assert.deepEqual(await request(`${messagesPath}/${incoming.id}`, 200), incoming);
     await request(`${messagesPath}/${unknownId}`, 404);
     await request(`${messagesPath}/inválido`, 400);
