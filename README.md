@@ -116,6 +116,7 @@ cd express
 npm ci
 $env:NODE_ENV = 'test'
 $env:ALLOW_DEMO_SEED = 'yes'
+$env:RUN_DB_TESTS = '1'
 npm run setup
 npm run seed
 npm run lint
@@ -133,6 +134,9 @@ login se necesita `JWT_SECRET_HEX` válido; nunca usar esas cuentas en producci�
 dependencias Python de `python/requirements.txt` y `contracts/requirements-test.txt`,
 y PostgreSQL de pruebas configurado para los tests de integración. Definir
 `PYTHON` con la ruta del intérprete del entorno virtual si no es `python`.
+`RUN_DB_TESTS=1` habilita las tres suites PostgreSQL opcionales y exige que
+`PGDATABASE` comience con `test_` o termine en `_test`; el nombre no garantiza
+aislamiento, por lo que debe comprobarse el destino antes de ejecutar pruebas.
 Los tests adicionales Node del profesor pueden ubicarse en
 `express/tests/evaluation/`; el ejecutor los incluye si existe esa carpeta.
 Estos comandos no preparan Docker automáticamente.

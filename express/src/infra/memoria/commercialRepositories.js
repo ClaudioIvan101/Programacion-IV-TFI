@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { DuplicateEmailError } from '../../domain/users/createUser.js';
 import { CampaignNotFoundError, DuplicateChannelError } from '../../domain/capture/errors.js';
+import { createMemoryLeadRepositories } from './leadRepositories.js';
 
 // Almacén compartido por los adaptadores, independiente de Express y PostgreSQL.
 export function createMemoryCommercialRepositories() {
@@ -8,6 +9,12 @@ export function createMemoryCommercialRepositories() {
   const users = new Map();
   const channels = new Map();
   const forms = new Map();
+  const leads = new Map();
+  const conversations = new Map();
+  const messages = new Map();
+  const assignments = new Map();
+  const ruleSets = new Map();
+  const qualifications = new Map();
   const copy = (value) => value == null ? null : structuredClone(value);
   const publicUser = ({ passwordHash, ...user }) => copy(user);
   const compareDateId = (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id);
@@ -61,5 +68,5 @@ export function createMemoryCommercialRepositories() {
     async listForms() { return copy([...forms.values()].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))); },
     async getFormById(id) { return copy(forms.get(id)); },
   };
-  return { campaignRepository, userRepository, captureRepository };
+  return { campaignRepository, userRepository, captureRepository, ...createMemoryLeadRepositories({ campaigns, users, channels, forms, leads, conversations, messages, assignments, ruleSets, qualifications }) };
 }

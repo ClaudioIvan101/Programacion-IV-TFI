@@ -6,6 +6,12 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const express = fileURLToPath(new URL('../', import.meta.url));
 const frontend = fileURLToPath(new URL('../../frontend/', import.meta.url));
 const python = process.env.PYTHON || 'python';
+if (process.env.RUN_DB_TESTS === '1') {
+  if (!process.env.PGDATABASE || !/(^test_|_test$)/i.test(process.env.PGDATABASE)) {
+    throw new Error('RUN_DB_TESTS=1 requiere una base explícita cuyo nombre comience por test_ o termine en _test.');
+  }
+  for (const name of ['RUN_ASSIGNMENT_DB_TESTS', 'RUN_CAPTURE_DB_TESTS', 'RUN_USERS_DB_TESTS']) process.env[name] = '1';
+}
 const jobs = [
   [process.execPath, ['--test'], express],
   [process.execPath, ['--test'], frontend],
