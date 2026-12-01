@@ -13,12 +13,14 @@ const bodySchema = z.strictObject({
 const querySchema = z.strictObject({});
 const idSchema = z.string().uuid();
 
-export function createUserRouter({ createUser, listUsers, getUserById, authenticate = async () => null }) {
+const noop = (_req, _res, next) => next();
+
+export function createUserRouter({ createUser, listUsers, getUserById, authenticate = async () => null, idempotency = noop }) {
   const router = Router();
   // Exige un administrador activo y autenticado.
   router.use(requireUserRole(authenticate, 'administrador'));
   // POST /users crea un usuario.
-  router.post('/', async (req, res) => {
+  router.post('/', idempotency, async (req, res) => {
     if (req.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
       return res.status(415).json({ error: 'El cuerpo debe enviarse como application/json.' });
     }

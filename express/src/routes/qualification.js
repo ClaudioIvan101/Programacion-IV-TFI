@@ -1,29 +1,53 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { InvalidQualificationDataError } from '../domain/leads/applyQualificationData.js';
-import { InvalidRuleSetError } from '../domain/leads/qualifyLead.js';
+import { validateRuleSet, InvalidRuleSetError } from '../domain/leads/qualifyLead.js';
 import { requireUserRole } from '../middlewares/requireUserRole.js';
 
 const id = z.string().uuid();
 const text = (max) => z.string().trim().min(1).max(max)
   .refine((value) => value.isWellFormed() && !value.includes('\0'));
+const customCheckKey = z.string().min(1).max(120)
+  .refine((value) => value.trim().length > 0 && value.isWellFormed() && !value.includes('\0'));
+// Criterion IDs and name fallbacks are user-defined text, not ASCII identifiers.
+// Validate every own entry before constructing data properties: record parsers
+// may otherwise skip __proto__ and silently accept an invalid object value.
+const customChecks = z.custom((value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+  && Object.entries(value).every(([key, checked]) => customCheckKey.safeParse(key).success && typeof checked === 'boolean'))
+  .transform((value) => Object.fromEntries(Object.entries(value)));
 const qualificationData = z.strictObject({
   needs: text(2000).nullish(),
   urgency: text(300).nullish(),
   zone: text(120).nullish(),
   financing: text(120).nullish(),
-  customChecks: z.record(z.string().min(1).max(80), z.boolean()).nullish(),
+  customChecks: customChecks.nullish(),
   budgetAmount: z.number().min(0).max(1_000_000_000_000).nullish(),
   budgetCurrency: z.enum(['ARS', 'USD']).nullish(),
 });
 
+const noop = (_req, _res, next) => next();
+
 export function createQualificationRouter({
   authenticate, applyQualificationData, publishRuleSet, listRuleSets, activateRuleSet, qualifyLead, listQualifications,
+  canAccessLead,
+  idempotency = noop,
 }) {
   const router = Router();
 
   // Solo un administrador activo puede acceder a las operaciones nuevas.
-  const protect = requireUserRole(authenticate, 'administrador');
+  const protect = requireUserRole(authenticate ?? (async () => null), 'administrador');
+  const readHistory = requireUserRole(authenticate ?? (async () => null), 'administrador', 'supervisor', 'vendedor');
+  const validateRuleSetBody = (req, res, next) => {
+    if (Object.keys(req.query).length) return res.status(400).json({ error: 'Datos inválidos.' });
+    if (!req.is('application/json')) return res.status(415).json({ error: 'El cuerpo debe enviarse como application/json.' });
+    try {
+      res.locals.ruleSet = validateRuleSet(req.body);
+      return next();
+    } catch (error) {
+      if (error instanceof InvalidRuleSetError) return res.status(400).json({ error: error.message });
+      throw error;
+    }
+  };
 
   // Se valida la solicitud antes de delegar reglas de negocio y persistencia.
   const validate = (schema, handle) => async (req, res) => {
@@ -57,17 +81,17 @@ export function createQualificationRouter({
     return res.json(await listRuleSets());
   }));
 
-  router.post('/lead-scoring-rule-sets', protect, validate(z.unknown(), async (req, res, body) => {
+  router.post('/lead-scoring-rule-sets', protect, validateRuleSetBody, idempotency, async (req, res) => {
     try {
-      const ruleSet = await publishRuleSet(body);
+      const ruleSet = await publishRuleSet(res.locals.ruleSet);
       return res.status(201).json(ruleSet);
     } catch (error) {
       if (error instanceof InvalidRuleSetError) return res.status(400).json({ error: error.message });
       throw error;
     }
-  }));
+  });
 
-  router.post('/lead-scoring-rule-sets/:version/activate', protect, async (req, res) => {
+  router.post('/lead-scoring-rule-sets/:version/activate', protect, idempotency, async (req, res) => {
     if (Object.keys(req.query).length || !/^\d+$/.test(req.params.version)) {
       return res.status(400).json({ error: 'Datos inválidos.' });
     }
@@ -80,13 +104,15 @@ export function createQualificationRouter({
   });
 
   const qualificationRequest = z.strictObject({ ruleSetVersion: z.number().int().min(1).max(2_147_483_647) });
-  router.post('/leads/:leadId/qualifications', protect, validate(qualificationRequest, async (req, res, body) => {
+  router.post('/leads/:leadId/qualifications', protect, idempotency, validate(qualificationRequest, async (req, res, body) => {
     const result = await qualifyLead(req.params.leadId, body.ruleSetVersion);
     return result ? res.status(201).json(result) : res.status(404).json({ error: 'Lead o versión de reglas no encontrados.' });
   }));
 
-  router.get('/leads/:leadId/qualifications', protect, validate(null, async (req, res) => {
-    const history = await listQualifications(req.params.leadId);
+  router.get('/leads/:leadId/qualifications', readHistory, validate(null, async (req, res) => {
+    const actor = res.locals.actor;
+    if (actor.role === 'vendedor' && !await canAccessLead?.(req.params.leadId, actor)) return res.status(404).json({ error: 'Lead no encontrado.' });
+    const history = await listQualifications(req.params.leadId, actor);
     return history ? res.json(history) : res.status(404).json({ error: 'Lead no encontrado.' });
   }));
 

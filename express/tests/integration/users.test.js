@@ -102,11 +102,11 @@ test('la composición real deniega los tres endpoints sin conectar PostgreSQL', 
 
 test('el montaje de usuarios conserva la creación HTTP de campañas', async (t) => {
   const campaigns = { create: async (data) => ({ id: 'campaign', ...data }) };
-  const server = createApp({ campaigns, users: {} }).listen(0, '127.0.0.1');
+  const server = createApp({ campaigns, users: {}, authenticate: async (header) => header === 'Bearer campaign-admin' ? { id, role: 'administrador', status: 'active' } : null }).listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await new Promise((resolve) => server.once('listening', resolve));
   const response = await fetch(`http://127.0.0.1:${server.address().port}/campaigns`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer campaign-admin' },
     body: JSON.stringify({ name: 'Campaña', objective: 'Captación' }),
   });
   assert.equal(response.status, 201);

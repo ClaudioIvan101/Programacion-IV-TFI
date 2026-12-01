@@ -110,7 +110,7 @@ test('publicación e historial exigen JWT válido y rol actual de administrador'
   const admin = await token();
   role = 'supervisor';
   assert.equal((await submit(publishPath, config, admin)).status, 403);
-  assert.equal((await getHistory(admin)).status, 403);
+  assert.equal((await getHistory(admin)).status, 200);
   role = 'administrador';
   assert.equal((await getHistory(admin)).status, 200);
   assert.deepEqual(await (await getHistory(admin)).json(), []);

@@ -1,4 +1,6 @@
 import express from "express";
+import { parseSecurityConfig } from "./config/security.js";
+import { securityHeaders, originPolicy, createSecurityLimits } from "./middlewares/security.js";
 import routes from "./routes/index.js";
 import { createCampaignRouter } from "./routes/campaigns.js";
 import { createUserRouter } from "./routes/users.js";
@@ -8,13 +10,36 @@ import { createLeadRouter } from "./routes/leads.js";
 import { createQualificationRouter } from "./routes/qualification.js";
 import { createReadinessController } from "./controllers/readinessController.js";
 import { createAssignmentRouter } from "./routes/assignments.js";
+import { createIdempotencyMiddleware } from "./middlewares/idempotency.js";
+import { createInMemoryIdempotencyStore } from "./infra/memoria/inMemoryIdempotencyStore.js";
 import notFound from "./middlewares/notFound.js";
 import errorHandler from "./middlewares/errorHandler.js";
 
-export function createApp({ campaigns, users, capture, leads, auth, qualification, assignments, checkReadiness } = {}) {
+export function createApp({
+  authenticate,
+  security,
+  campaigns,
+  users,
+  capture,
+  leads,
+  auth,
+  qualification,
+  assignments,
+  checkReadiness,
+  idempotencyStore = createInMemoryIdempotencyStore(),
+} = {}) {
   const app = express();
+  // Middleware reutilizable de idempotencia; en producción usa PostgreSQL y en pruebas en memoria.
+  const idempotency = createIdempotencyMiddleware(idempotencyStore);
 
+  const authenticateUser = authenticate ?? users?.authenticate ?? leads?.authenticate ?? qualification?.authenticate ?? capture?.authenticate ?? assignments?.authenticate ?? (async () => null);
+  const config = parseSecurityConfig(security);
+  const limits = createSecurityLimits(config);
   app.disable("x-powered-by");
+  app.use(securityHeaders());
+  app.use(originPolicy(config.allowedOrigins));
+  app.use("/auth/login", limits.login);
+  app.use("/public", limits.public);
 
   app.use((req, res, next) => {
     res.set("X-Content-Type-Options", "nosniff");
@@ -28,15 +53,15 @@ export function createApp({ campaigns, users, capture, leads, auth, qualificatio
   app.use(routes);
   app.get("/ready", createReadinessController(checkReadiness));
 
-  if (capture !== undefined) app.use(createCaptureRouter(capture));
+  if (capture !== undefined) app.use(createCaptureRouter({ ...capture, authenticate: capture.authenticate ?? authenticateUser, idempotency }));
   // Registra las rutas de leads, conversaciones y mensajes en Express.
-  if (leads !== undefined) app.use(createLeadRouter(leads));
-  if (qualification !== undefined) app.use(createQualificationRouter(qualification));
-  if (assignments !== undefined) app.use("/assignments", createAssignmentRouter(assignments));
+  if (leads !== undefined) app.use(createLeadRouter({ ...leads, authenticate: leads.authenticate ?? authenticateUser, idempotency, turnLimit: limits.ai }));
+  if (qualification !== undefined) app.use(createQualificationRouter({ ...qualification, authenticate: qualification.authenticate ?? authenticateUser, canAccessLead: qualification.canAccessLead ?? leads?.canAccessLead, idempotency }));
+  if (assignments !== undefined) app.use("/assignments", createAssignmentRouter({ ...assignments, authenticate: assignments.authenticate ?? authenticateUser, idempotency }));
   if (auth !== undefined) app.use("/auth", createAuthRouter(auth));
 
   if (users !== undefined) {
-    app.use("/users", createUserRouter(users));
+    app.use("/users", createUserRouter({ ...users, authenticate: users.authenticate ?? authenticateUser, idempotency }));
   }
 
   if (campaigns !== undefined) {
@@ -46,6 +71,8 @@ export function createApp({ campaigns, users, capture, leads, auth, qualificatio
         createCampaign: campaigns.create,
         listCampaigns: campaigns.list,
         getCampaignById: campaigns.getById,
+        authenticate: campaigns.authenticate ?? authenticateUser,
+        idempotency,
       }),
     );
   }

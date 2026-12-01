@@ -76,11 +76,29 @@ function validate(handler, schema) {
   };
 }
 
+const noop = (_req, _res, next) => next();
+
 export function createLeadRouter(leads) {
   const router = Router();
+  const idempotency = leads.idempotency ?? noop;
+  const authenticate = leads.authenticate ?? (async () => null);
+  const read = requireUserRole(authenticate, 'administrador', 'supervisor', 'vendedor');
+  const manage = requireUserRole(authenticate, 'administrador');
+  // Ownership checks fail closed when a seller-specific adapter is missing.
+  const resource = (kind) => async (req, res, next) => {
+    const actor = res.locals.actor;
+    if (actor.role !== 'vendedor') return next();
+    const value = kind === 'lead' ? req.params.leadId : req.params.conversationId;
+    if (!id.safeParse(value).success) return res.status(400).json({ error: 'Datos inválidos.' });
+    const allowed = kind === 'lead'
+      ? await leads.canAccessLead?.(value, actor)
+      : await leads.canAccessConversation?.(value, actor);
+    return allowed ? next() : res.status(404).json({ error: 'Recurso no encontrado.' });
+  };
+
 
   // Crea un lead con los datos del cuerpo de la petición.
-  router.post('/leads', validate(async (req, res, body) => {
+  router.post('/leads', manage, validate(async (req, res, body) => {
     const registrationId = req.get('Idempotency-Key');
     if (registrationId !== undefined && !id.safeParse(registrationId).success) {
       return res.status(400).json({ error: 'Clave de registro inválida.' });
@@ -95,48 +113,51 @@ export function createLeadRouter(leads) {
   }, leadBody));
 
   // Lista todos los leads registrados.
-  router.get('/leads', validate(async (req, res) => res.json(await leads.listLeads())));
+  router.get('/leads', read, validate(async (req, res) => {
+    const actor = res.locals.actor;
+    if (actor.role === 'vendedor' && !leads.canAccessLead) return res.status(403).json({ error: 'Acceso denegado.' });
+    return res.json(await leads.listLeads(actor));
+  }));
   // Consultamos un lead especifico por su id.
-  router.get('/leads/:leadId', validate(async (req, res) => {
-    const lead = await leads.getLead(req.params.leadId);
+  router.get('/leads/:leadId', read, resource('lead'), validate(async (req, res) => {
+    const lead = await leads.getLead(req.params.leadId, res.locals.actor);
     return lead ? res.json(lead) : res.status(404).json({ error: 'Lead no encontrado.' });
   }));
 
   // Crea una conversación para el lead indicado en la URL y recibe un objeto JSON vacío.
-  router.post('/leads/:leadId/conversations', validate(async (req, res) => {
+  router.post('/leads/:leadId/conversations', manage, idempotency, validate(async (req, res) => {
     const conversation = await leads.createConversation(req.params.leadId);
     return conversation ? res.status(201).json(conversation) : res.status(404).json({ error: 'Lead no encontrado.' });
   }, z.strictObject({})));
   // Express guarda el ID de la URL en req.params.leadId para listar las conversaciones de ese lead.
-  router.get('/leads/:leadId/conversations', validate(async (req, res) => {
-    const conversations = await leads.listConversations(req.params.leadId);
+  router.get('/leads/:leadId/conversations', read, resource('lead'), validate(async (req, res) => {
+    const conversations = await leads.listConversations(req.params.leadId, res.locals.actor);
     return conversations ? res.json(conversations) : res.status(404).json({ error: 'Lead no encontrado.' });
   }));
 
   // Consulta una conversación específica por el ID que viene en la URL.
-  router.get('/conversations/:conversationId', validate(async (req, res) => {
-    const conversation = await leads.getConversation(req.params.conversationId);
+  router.get('/conversations/:conversationId', read, resource('conversation'), validate(async (req, res) => {
+    const conversation = await leads.getConversation(req.params.conversationId, res.locals.actor);
     return conversation ? res.json(conversation) : res.status(404).json({ error: 'Conversación no encontrada.' });
   }));
 
   // Agrega un mensaje a la conversación indicada en la URL.
-  router.post('/conversations/:conversationId/messages', validate(async (req, res, body) => {
+  router.post('/conversations/:conversationId/messages', manage, idempotency, validate(async (req, res, body) => {
     const message = await leads.createMessage(req.params.conversationId, body);
     return message ? res.status(201).json(message) : res.status(404).json({ error: 'Conversación no encontrada.' });
   }, messageBody));
   // Lista los mensajes de la conversación indicada en la URL.
-  router.get('/conversations/:conversationId/messages', validate(async (req, res) => {
-    const authorization = req.get('Authorization');
-    const user = authorization ? await leads.authenticate?.(authorization) : null;
+  router.get('/conversations/:conversationId/messages', read, resource('conversation'), validate(async (req, res) => {
+    const user = res.locals.actor;
     // El JSON del turno contiene datos del interesado y requiere el mismo rol que el POST de turno.
     const includeTurnResult = user?.status === 'active' && user.role === 'administrador';
     res.set('Cache-Control', 'no-store');
-    const messages = await leads.listMessages(req.params.conversationId, { includeTurnResult });
+    const messages = await leads.listMessages(req.params.conversationId, { includeTurnResult, actor: user });
     return messages ? res.json(messages) : res.status(404).json({ error: 'Conversación no encontrada.' });
   }));
   //Busca un mensaje específico dentro de la conversación y lo devuelve como JSON si lo encuentra.
-  router.get('/conversations/:conversationId/messages/:messageId', validate(async (req, res) => {
-    const message = await leads.getMessage(req.params.conversationId, req.params.messageId);
+  router.get('/conversations/:conversationId/messages/:messageId', read, resource('conversation'), validate(async (req, res) => {
+    const message = await leads.getMessage(req.params.conversationId, req.params.messageId, res.locals.actor);
     return message ? res.json(message) : res.status(404).json({ error: 'Mensaje no encontrado.' });
   }));
 
@@ -148,14 +169,16 @@ export function createLeadRouter(leads) {
     return result ? res.json(result) : res.status(404).json({ error: 'Conversación no encontrada.' });
   }));
   // Pasa el mensaje al caso de uso y devuelve el resultado del turno.
-  router.post('/conversations/:conversationId/turn', protectTurn, validate(async (req, res, body) => {
+  router.post('/conversations/:conversationId/turn', leads.turnLimit ?? noop, protectTurn, idempotency, validate(async (req, res, body) => {
     if (!leads.runConversationTurn) {
       return res.status(503).json({ error: 'Asistente no disponible.' });
     }
     try {
+      const idempotencyKey = req.get('Idempotency-Key');
       const turn = await leads.runConversationTurn({
         conversationId: req.params.conversationId,
         content: body.content,
+        ...(idempotencyKey && { idempotencyKey }),
       });
       return turn ? res.json(turn) : res.status(404).json({ error: 'Conversación no encontrada.' });
     } catch (error) {

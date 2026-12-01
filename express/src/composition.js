@@ -1,4 +1,5 @@
 import { createApp } from "./app.js";
+import { securityConfigFromEnv } from "./config/security.js";
 import { createPostgresPool } from "./infra/postgres.js";
 import {createPostgresCampaignRepository} from "./infra/campaignRepository.js";
 import {makeCreateCampaign} from "./domain/campaigns/createCampaign.js";
@@ -28,6 +29,7 @@ import { makeRunConversationTurn } from "./domain/ai/runConversationTurn.js";
 import { makeAssignmentUseCases } from "./domain/assignments/assignmentUseCases.js";
 import { createPostgresAssignmentRepository } from "./infra/assignmentRepository.js";
 import { createAssignmentNotifier } from "./infra/assignmentNotifier.js";
+import { createPostgresIdempotencyStore } from "./infra/idempotencyStore.js";
 import { readFile } from "node:fs/promises";
 
 // Los esquemas T4 se leen del contrato compartido. La misma ruta relativa
@@ -102,6 +104,7 @@ const captureRepository = createPostgresCaptureRepository(pool);
 const leadRepository = createPostgresLeadRepository(pool);
 const qualificationRepository = createPostgresQualificationRepository(pool);
 const conversationTurnRepository = createPostgresConversationTurnRepository(pool);
+const idempotencyStore = createPostgresIdempotencyStore(pool);
 // Puede ser null si el gateway de IA no está configurado en este despliegue.
 const runConversationTurn = await buildConversationTurn({ conversationTurnRepository });
 // La clave HS256 de usuarios se usa solo dentro de Express.
@@ -113,6 +116,9 @@ const authenticate = createJwtAuthenticator({
 const issueToken = createJwtIssuer({ secretHex });
 // Agrupamos los casos de uso por funcionalidad.
 export const useCases = {
+  authenticate,
+  security: securityConfigFromEnv(),
+  idempotencyStore,
   checkReadiness: createPostgresReadiness(pool),
   auth: {
     login: issueToken ? makeLogin({ userRepository, verifyPassword, issueToken }) : null,

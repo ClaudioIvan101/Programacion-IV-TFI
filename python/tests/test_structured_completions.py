@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from django.test import Client, SimpleTestCase, override_settings
 
 from ai_gateway.infra.service_jwt import load_service_jwt_verifier
+from ai_gateway.services.idempotency import DEFAULT_IDEMPOTENCY_STORE
 from backend.app import app  # Inicializa Django para ejecutar unittest sin manage.py.
 
 
@@ -59,9 +60,14 @@ class StructuredCompletionsTests(SimpleTestCase):
 
     @classmethod
     def tearDownClass(cls):
+        DEFAULT_IDEMPOTENCY_STORE.clear()
         load_service_jwt_verifier.cache_clear()
         cls.directory.cleanup()
         super().tearDownClass()
+
+    def setUp(self):
+        super().setUp()
+        DEFAULT_IDEMPOTENCY_STORE.clear()
 
     def service_token(self, *, key=None, **overrides):
         """Firma un JWT de servicio con el perfil T4 acordado con Express."""
@@ -132,7 +138,10 @@ class StructuredCompletionsTests(SimpleTestCase):
     def test_returns_the_matching_t4_example(self):
         for case, expected in [("complete", "complete"), ("partial", "follow-up")]:
             with self.subTest(case=case):
-                response = self.post(example(f"request-{case}"))
+                response = self.post(
+                    example(f"request-{case}"),
+                    headers={"Idempotency-Key": f"operacion-{case}"},
+                )
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response["X-Request-Id"], REQUEST_ID)
                 body = response.json()

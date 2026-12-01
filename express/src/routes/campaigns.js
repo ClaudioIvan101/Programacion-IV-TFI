@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { requireUserRole } from "../middlewares/requireUserRole.js";
 import {
   InvalidCampaignError,
 } from "../domain/campaigns/createCampaign.js";
@@ -27,8 +28,12 @@ const campaignQuerySchema = z.strictObject({});
 // El identificador de nuestras campañas debe ser un UUID.
 const campaignIdSchema = z.string().uuid();
 
-export function createCampaignRouter({ createCampaign, listCampaigns, getCampaignById, }) {
+const noop = (_req, _res, next) => next();
+
+export function createCampaignRouter({ createCampaign, listCampaigns, getCampaignById, authenticate = async () => null, idempotency = noop }) {
   const router = Router();
+  router.use(requireUserRole(authenticate, "administrador", "supervisor"));
+  const manage = requireUserRole(authenticate, "administrador");
   // esto permite que el router pueda ser probado de manera aislada, sin necesidad de un servidor HTTP real.
   router.get("/", async (req, res) => {
     const query = listQuerySchema.safeParse(req.query);
@@ -58,7 +63,7 @@ export function createCampaignRouter({ createCampaign, listCampaigns, getCampaig
 
     return res.status(200).json(campaigns);
   });
-  router.post("/", async (req, res) => {
+  router.post("/", manage, idempotency, async (req, res) => {
     const mediaType = req.get("Content-Type")
       ?.split(";")[0]
       .trim()

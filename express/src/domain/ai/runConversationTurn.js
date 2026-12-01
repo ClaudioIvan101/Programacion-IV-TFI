@@ -71,7 +71,7 @@ export function makeRunConversationTurn({
   newId = randomUUID,
   now = () => new Date(),
 }) {
-  return async function runConversationTurn({ conversationId, content }) {
+  return async function runConversationTurn({ conversationId, content, idempotencyKey }) {
     const turn = await conversationTurnRepository.loadTurn(conversationId, {
       maxMessages: MAX_MESSAGES,
     });
@@ -132,7 +132,7 @@ export function makeRunConversationTurn({
     try {
       // 1. Espera los datos de Django ya validados por el cliente HTTP.
       responseBody = await aiGateway.structuredCompletion(request, {
-        idempotencyKey: newId(),
+        idempotencyKey: idempotencyKey ?? newId(),
         requestId: newId(),
         deadline,
       });
@@ -140,7 +140,7 @@ export function makeRunConversationTurn({
       // El gateway ya agotó su política de reintentos. No iniciar otro intento
       // ni tratar errores de autenticación o de solicitud como fallos del proveedor.
       if (PROVIDER_CLIENT_FAILURES.has(error?.code) ||
-          (error?.code === "HTTP_ERROR" && PROVIDER_HTTP_FAILURES.has(error.status))) {
+        (error?.code === "HTTP_ERROR" && PROVIDER_HTTP_FAILURES.has(error.status))) {
         return requestHumanReview();
       }
       throw new ConversationTurnError(error?.code ?? "INTERNAL_ERROR");
