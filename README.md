@@ -86,6 +86,21 @@ llamar al turno desde Express se necesita además un JWT de usuario emitido por
 localmente y crear el primer administrador mediante el procedimiento de
 [arranque de autenticación](express/docs/capture-auth.md).
 
+### Probar una conversación
+
+Para usar Gemini, definí estas dos variables en el archivo local `.env` de
+la raíz. Reemplazá el marcador por la clave que copiaste de Google AI Studio.
+
+```dotenv
+AI_GATEWAY_PROVIDER=gemini
+GEMINI_API_KEY=TU_CLAVE
+```
+
+Compose entrega la variable al gateway de Django. Para una prueba local sin
+llamadas externas, seleccioná `AI_GATEWAY_PROVIDER=fake` en el mismo archivo.
+Abrí **Chat** en la interfaz o usá la [colección HTTP de demo](docs/leadqual-demo.http)
+con datos ficticios.
+
 ### Detener y conservar los datos
 
 ```bash
@@ -138,6 +153,12 @@ Este backend toma `HOST` y `PORT` del entorno del proceso; no carga `.env`.
 Detener cualquiera de los servidores con Ctrl+C.
 
 ## Pruebas automáticas
+
+Desde la raíz, con Node.js 22 y Docker, ejecutá `npm test`. El comando crea
+un entorno temporal con PostgreSQL real, aplica migraciones y ejecuta las
+suites de Express, Django, contratos, frontend, factory y el smoke T4. Usa
+el proveedor simulado y elimina sus contenedores al terminar. Los datos
+del entorno normal de LeadQual quedan en su propio proyecto Compose.
 
 GitHub Actions ejecuta tres jobs independientes en cada push y pull request.
 Los resultados aparecen en la pestaña **Actions** del repositorio.

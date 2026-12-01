@@ -158,7 +158,7 @@ function MessageThread({ api, conversationId, leadId }) {
         {error && <Alert className="chat-send-error" role="alert" color="red">{error}</Alert>}
         <form className="chat-composer" onSubmit={submit}>
           <Group gap="xs" align="end" wrap="nowrap">
-            <Textarea className="chat-composer-input" label="Mensaje del interesado" description="Para incorporar datos, usá una línea por campo. Ejemplo: Presupuesto: 80000 USD." value={draft} maxLength={4000}
+            <Textarea className="chat-composer-input" label="Mensaje del interesado" description="Podés escribir, por ejemplo: Quiero comprar una vivienda. Mi presupuesto es de 80 mil dólares." value={draft} maxLength={4000}
               rows={2} size="xs" disabled={isSending} onKeyDown={handleComposerKeyDown}
               onChange={(event) => setDraft(event.currentTarget.value)} />
             <Button type="submit" size="xs" loading={isSending} disabled={!canSend}>Enviar al asistente</Button>

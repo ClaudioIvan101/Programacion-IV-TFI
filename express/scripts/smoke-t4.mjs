@@ -160,7 +160,7 @@ async function verify() {
   const request = await loadFixture('examples/valid/request-partial.json');
   const expected = {
     data: {
-      assistant_message: 'Indicá la moneda en una línea: Moneda: ARS o Moneda: USD.',
+      assistant_message: '¿Tu presupuesto está en pesos argentinos o en dólares?',
       extracted_data: { contacto: null, necesidades: null, presupuesto: null, urgencia: null },
       summary: 'Los datos declarados quedan sujetos a revisión comercial.',
       next_question_key: 'presupuesto',

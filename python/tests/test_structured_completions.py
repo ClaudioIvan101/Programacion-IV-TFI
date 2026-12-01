@@ -462,3 +462,37 @@ class StructuredCompletionsTests(SimpleTestCase):
         safe = self.post(request, headers={"Idempotency-Key": "stage4-currency"}).json()["data"]
         self.assertEqual(safe["extracted_data"]["presupuesto"], {"monto": 100000, "moneda": "USD"})
         self.assertNotIn("presupuesto", safe["missing_fields"])
+
+
+    def test_natural_declarations_and_currency_follow_up_preserve_context(self):
+        request = example("request-partial")
+        request["context"] = dict.fromkeys(("contacto", "necesidades", "presupuesto", "urgencia"))
+        request["messages"] = [{"role": "lead", "content": (
+            "Hola. Quiero comprar una vivienda. Mi presupuesto es de 80 mil. Lo necesito este mes."
+        )}]
+        first = self.post(request, headers={"Idempotency-Key": "natural-first"}).json()["data"]
+        self.assertEqual(first["extracted_data"], {
+            "contacto": None, "necesidades": "Compra", "presupuesto": {"monto": 80000, "moneda": None},
+            "urgencia": "Este mes",
+        })
+        self.assertEqual(first["next_question_key"], "presupuesto")
+        request["context"] = first["extracted_data"]
+        request["messages"].append({"role": "lead", "content": "En dólares."})
+        second = self.post(request, headers={"Idempotency-Key": "natural-follow-up"}).json()["data"]
+        self.assertEqual(second["extracted_data"]["presupuesto"], {"monto": 80000, "moneda": "USD"})
+        self.assertIsNone(second["extracted_data"]["necesidades"])
+        self.assertIsNone(second["extracted_data"]["urgencia"])
+        self.assertEqual(second["missing_fields"], ["contacto"])
+
+    def test_natural_declarations_require_assertions_and_unambiguous_values(self):
+        request = example("request-partial")
+        request["messages"] = [{"role": "lead", "content": (
+            "No quiero comprar una vivienda. Quiero alquilar un departamento? "
+            "Mi presupuesto es de 80 mil dólares. Mi presupuesto es de 90 mil dólares."
+        )}]
+        result = self.post(request, headers={"Idempotency-Key": "natural-ambiguity"}).json()["data"]
+        self.assertIsNone(result["extracted_data"]["necesidades"])
+        self.assertIsNone(result["extracted_data"]["presupuesto"])
+        request["messages"] = [{"role": "lead", "content": "Mi presupuesto es de 80.000,50 USD."}]
+        result = self.post(request, headers={"Idempotency-Key": "natural-decimal"}).json()["data"]
+        self.assertEqual(result["extracted_data"]["presupuesto"], {"monto": 80000.50, "moneda": "USD"})
