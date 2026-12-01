@@ -6,7 +6,7 @@
     "dev": "node --env-file-if-exists=.env --watch index.js",
     "start": "node --env-file-if-exists=.env index.js",
     "test": "node --test",
-    "test:all": "node scripts/test-all.js",
+    "test:all": "node scripts/run-suites.js",
     "lint": "eslint src scripts tests",
     "seed": "node --env-file-if-exists=.env scripts/seed.js",
     "setup": "node --env-file-if-exists=.env scripts/setup.js",
