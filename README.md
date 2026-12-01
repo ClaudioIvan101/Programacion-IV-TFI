@@ -159,7 +159,7 @@ Los resultados aparecen en la pestaña **Actions** del repositorio.
 
 - [Estructura y configuración de Express](express/README.md)
 - [Uso y límites del backend Python](python/README.md)
-- [Controles de seguridad pendientes](express/docs/security.md)
+- [Controles y verificación de seguridad](express/docs/security.md)
 
 ### Derivación comercial
 
@@ -195,3 +195,38 @@ $env:LEADQUAL_NPM_CA_FILE = 'C:/ruta/ca-confiable.pem'
 docker compose -f compose.yaml -f compose.local-ca.yaml up -d --build --wait core-api frontend
 docker compose exec -T core-api npm run migrate
 ```
+
+
+## Seguridad y permisos
+
+Las rutas internas exigen un JWT válido y el estado/rol actual de la cuenta en
+el servidor. Cambiar un ID no concede acceso a recursos ajenos.
+
+| Operación | Administrador | Supervisor | Vendedor | Público |
+| --- | --- | --- | --- | --- |
+| Campañas: consultar | Sí | Sí | No | No |
+| Campañas, canales y formularios: gestionar | Sí | No | No | No |
+| Leads y conversaciones: consultar | Todos | Todos | Solo asignados | No |
+| Leads, conversaciones y mensajes: crear internamente | Sí | No | No | No |
+| Turno IA, contexto y salida estructurada completa | Sí | No | No | No |
+| Historial de calificación | Todos | Todos | Solo leads asignados | No |
+| Reglas y calificación: modificar | Sí | No | No | No |
+| Asignaciones: consultar | Todas | Todas | Solo propias | No |
+| Asignar y reintentar avisos | Sí | Sí | No | No |
+| Registrar primer contacto | No | No | Solo asignación propia | No |
+| Usuarios: gestionar | Sí | No | No | No |
+| Consultar/enviar formulario público | Sí | Sí | Sí | Sí |
+| Login, salud y disponibilidad | Sí | Sí | Sí | Sí |
+
+Las contraseñas nuevas utilizan Argon2id (19456KiB,2iteraciones,1vía,32bytes y
+salt aleatorio). Las cuentas scrypt existentes conservan la verificación; no se
+fuerza un cambio ni se realiza migración automática en este bloque.
+Los límites de login, IA y captación pública devuelven429 y datos de reintento.
+Son contadores locales por proceso: varias réplicas requieren un almacén compartido
+y topología de proxies verificada. CORS permite solo orígenes explícitos y no
+sustituye autenticación. El frontend conserva su proxy de mismo origen `/api`.
+
+Auditoría de producción:0vulnerabilidades. Auditoría completa:2moderadas de
+desarrollo (glob/minimatch de migraciones),0altas/0críticas. No se presentan las
+moderadas como resueltas. Consulte [la guía de seguridad](express/docs/security.md)
+y [el informe del bloque5](docs/security-review.md) para configuración y límites.

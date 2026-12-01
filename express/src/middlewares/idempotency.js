@@ -8,7 +8,7 @@ function canonicalize(value) {
     return value.map(canonicalize);
   }
   if (value !== null && typeof value === 'object') {
-    const sorted = {};
+    const sorted = Object.create(null);
     for (const key of Object.keys(value).sort()) {
       sorted[key] = canonicalize(value[key]);
     }

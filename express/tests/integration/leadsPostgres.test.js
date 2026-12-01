@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
-import { createApp } from '../../src/app.js';
+import { createApp, fetch } from '../helpers/authenticatedApp.js';
 import { makeCreateLead } from '../../src/domain/leads/createLead.js';
 import { createPostgresLeadRepository } from '../../src/infra/leadRepository.js';
 import { createPostgresPool } from '../../src/infra/postgres.js';

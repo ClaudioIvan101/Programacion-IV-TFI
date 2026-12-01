@@ -1,4 +1,5 @@
 import { createApp } from "./app.js";
+import { securityConfigFromEnv } from "./config/security.js";
 import { createPostgresPool } from "./infra/postgres.js";
 import {createPostgresCampaignRepository} from "./infra/campaignRepository.js";
 import {makeCreateCampaign} from "./domain/campaigns/createCampaign.js";
@@ -115,6 +116,8 @@ const authenticate = createJwtAuthenticator({
 const issueToken = createJwtIssuer({ secretHex });
 // Agrupamos los casos de uso por funcionalidad.
 export const useCases = {
+  authenticate,
+  security: securityConfigFromEnv(),
   idempotencyStore,
   checkReadiness: createPostgresReadiness(pool),
   auth: {

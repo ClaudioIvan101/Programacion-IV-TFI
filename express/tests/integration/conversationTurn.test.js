@@ -29,6 +29,7 @@ const adminHeaders = { "Content-Type": "application/json", Authorization: "Beare
 before(async () => {
   const app = createApp({
     leads: {
+      canAccessConversation: async (id) => id === conversationId,
       // Sustituimos el caso de uso para probar únicamente el contrato HTTP.
       authenticate,
       runConversationTurn: (input) => handler(input),
@@ -108,6 +109,10 @@ test("el historial devuelve el JSON del turno solo a un administrador activo", a
   const url = `${baseUrl}/conversations/${conversationId}/messages`;
   for (const authorization of [null, "Bearer test-seller", "Bearer test-inactive", adminHeaders.Authorization]) {
     const response = await fetch(url, { headers: authorization ? { Authorization: authorization } : {} });
+    if (!authorization || authorization === "Bearer test-inactive") {
+      assert.equal(response.status, authorization ? 403 : 401);
+      continue;
+    }
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     const [legacy, saved] = await response.json();
