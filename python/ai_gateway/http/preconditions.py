@@ -12,6 +12,7 @@ import json
 import re
 from datetime import datetime, timezone
 from typing import NamedTuple
+from time import monotonic
 
 from django.conf import settings
 
@@ -54,12 +55,13 @@ class GatewayRequest(NamedTuple):
     """Entrada ya validada, con lo único que el caso de uso necesita.
 
     `payload` es el cuerpo T4 validado contra el esquema.
-    `deadline_seconds` es el presupuesto restante que fijó el cliente.
+    `deadline_at` es el plazo absoluto en el reloj monotónico.
     `idempotency_key` identifica la intención de la operación para evitar duplicados.
     """
 
     payload: dict
-    deadline_seconds: float
+    deadline_at: float
+    input_token_limit: int | None
     idempotency_key: str
 
 
@@ -84,13 +86,17 @@ def open_request(request):
     # 3. Revisa que el pedido indique JSON y traiga los encabezados requeridos.
     idempotency_key = _require_contract_headers(request)
     # 4. Calcula cuánto tiempo queda para responder.
-    deadline_seconds = _deadline_seconds(request)
+    deadline_at = monotonic() + _deadline_seconds(request)
+    input_limit = request.headers.get("X-AI-Input-Limit")
+    if input_limit is not None and not re.fullmatch(r"[1-9][0-9]{0,5}", input_limit):
+        raise RequestRejected(400, "INVALID_REQUEST")
     # 5. Lee el cuerpo y comprueba que respete el contrato T4.
     payload = _read_payload(request)
 
     return GatewayRequest(
         payload=payload,
-        deadline_seconds=deadline_seconds,
+        deadline_at=deadline_at,
+        input_token_limit=int(input_limit) if input_limit is not None else None,
         idempotency_key=idempotency_key,
     )
 

@@ -50,7 +50,7 @@ export function createAiGatewayClient({ baseUrl, getServiceToken, schemas, fetch
   const endpoint = new URL('/v1/structured-completions', url);
 
   return {
-    async structuredCompletion(request, { idempotencyKey, requestId, deadline } = {}) {
+    async structuredCompletion(request, { idempotencyKey, requestId, deadline, inputTokenLimit, onUsage } = {}) {
       requestId = getCorrelationId() ?? (requestId === undefined ? randomUUID() : requestId);
       if (!validateRequest(request) || typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(idempotencyKey) ||
           !uuid.safeParse(requestId).success || typeof deadline !== 'string' ||
@@ -76,10 +76,15 @@ export function createAiGatewayClient({ baseUrl, getServiceToken, schemas, fetch
         try {
           response = await fetchImpl(endpoint, {
             method: 'POST', redirect: 'error', signal: controller.signal,
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'Idempotency-Key': idempotencyKey, 'X-Request-Id': requestId, 'X-Deadline': deadline },
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'Idempotency-Key': idempotencyKey, 'X-Request-Id': requestId, 'X-Deadline': deadline,
+              ...(inputTokenLimit !== undefined && { 'X-AI-Input-Limit': String(inputTokenLimit) }) },
             body,
           });
         } catch { throw new AiGatewayError(controller.signal.aborted ? 'TIMEOUT' : 'TRANSPORT'); }
+        if (onUsage && response.headers.get('x-request-id') === requestId) {
+          const reported = /^(\d{1,9}),(\d{1,9})$/.exec(response.headers.get('x-ai-usage') ?? '');
+          if (reported) onUsage({ inputTokens: Number(reported[1]), outputTokens: Number(reported[2]) });
+        }
         if (!response.ok) {
           await response.body?.cancel().catch(() => {});
           throw new AiGatewayError('HTTP_ERROR', response.status);

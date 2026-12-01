@@ -1,9 +1,10 @@
 """Gemini Interactions REST adapter; T4 validation belongs to the service."""
 
 import json
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from ..services.structured_completions import CompletionFailure, InputBudgetExceeded
 from ..validators.t4 import SCHEMAS
 
 
@@ -44,7 +45,7 @@ def _result_schema():
 RESULT_SCHEMA = _result_schema()
 
 
-def gemini_completion(payload, *, api_key, timeout, retry=False):
+def gemini_completion(payload, *, api_key, timeout, retry=False, input_token_limit=None):
     instruction = INSTRUCTIONS
     if retry:
         instruction += " The previous output failed validation; return a complete object matching the schema."
@@ -53,38 +54,43 @@ def gemini_completion(payload, *, api_key, timeout, retry=False):
         "system_instruction": instruction,
         "input": json.dumps({"messages": payload["messages"], "context": payload["context"]}, ensure_ascii=False),
         "store": False,
-        "generation_config": {"max_output_tokens": payload["max_tokens"]},
+        "generation_config": {"max_output_tokens": payload["max_tokens"], "thinking_level": "minimal"},
         "response_format": {"type": "text", "mime_type": "application/json", "schema": RESULT_SCHEMA},
     }
-    request = Request(ENDPOINT, data=json.dumps(body, ensure_ascii=False).encode("utf-8"), method="POST")
+    encoded = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if input_token_limit is not None and len(encoded) + 1024 > input_token_limit:
+        raise InputBudgetExceeded
+    request = Request(ENDPOINT, data=encoded, method="POST")
     request.add_header("Content-Type", "application/json; charset=utf-8")
     # Do not forward the credential if the upstream redirects the request.
     request.add_unredirected_header("x-goog-api-key", api_key)
     try:
         with urlopen(request, timeout=timeout) as response:
             interaction = json.load(response)
+    except HTTPError as error:
+        if error.code == 429:
+            raise CompletionFailure("RATE_LIMITED") from None
+        raise OSError from None
     except URLError as error:
         if isinstance(error.reason, TimeoutError):
             raise TimeoutError from None
         raise OSError from None
 
     try:
-        if interaction["status"] != "completed":
-            raise ValueError("Gemini interaction did not complete")
+        usage = interaction["usage"]
+        measured = {
+            "input_tokens": usage["total_input_tokens"],
+            "output_tokens": usage["total_output_tokens"] + usage.get("total_thought_tokens", 0),
+        }
+    except (AttributeError, KeyError, TypeError):
+        measured = None
+    try:
         output = "".join(
             content["text"]
             for step in interaction["steps"] if step["type"] == "model_output"
             for content in step["content"] if content["type"] == "text"
         )
-        usage = interaction["usage"]
-        return {
-            "data": json.loads(output),
-            "usage": {
-                "input_tokens": usage["total_input_tokens"],
-                "output_tokens": usage["total_output_tokens"],
-            },
-            "model": interaction["model"],
-            "latency_ms": 0,
-        }
-    except (KeyError, TypeError) as error:
-        raise ValueError("Invalid Gemini response") from error
+        data = json.loads(output) if interaction["status"] == "completed" else None
+    except (KeyError, TypeError, ValueError):
+        data = None
+    return {"data": data, "usage": measured, "model": interaction.get("model"), "latency_ms": 0}

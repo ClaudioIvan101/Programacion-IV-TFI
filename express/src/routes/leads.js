@@ -55,6 +55,12 @@ const turnErrorStatus = new Map([
   ['TURN_CONFLICT', 409],
 ]);
 
+const quotaMessages = {
+  AI_MESSAGE_LIMIT: 'Se alcanzó el límite de mensajes de IA del interesado. Continuá con revisión humana.',
+  AI_TOKEN_LIMIT: 'Se alcanzó el límite de tokens de la conversación. Continuá con revisión humana.',
+  AI_COST_LIMIT: 'Se alcanzó el presupuesto de IA del interesado. Continuá con revisión humana.',
+};
+
 // Validamos los parámetros antes de pasar datos a PostgreSQL y usamos el mismo contrato de errores de la API.
 function validate(handler, schema) {
   return async (req, res) => {
@@ -194,6 +200,9 @@ export function createLeadRouter(leads) {
       return res.json(turn);
     } catch (error) {
       if (!(error instanceof ConversationTurnError)) throw error;
+      if (Object.hasOwn(quotaMessages, error.code)) {
+        throw new HttpError(429, quotaMessages[error.code]);
+      }
       const status = turnErrorStatus.get(error.code) ?? 500;
       throw new HttpError(status, 'No se pudo completar el turno.');
     }

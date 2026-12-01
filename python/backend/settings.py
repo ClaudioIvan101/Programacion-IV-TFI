@@ -25,6 +25,12 @@ LOGGING = {
 }
 APPEND_SLASH = False
 DEMO_ENABLED = os.environ.get("AI_GATEWAY_ENV") == "development"
+try:
+    AI_GATEWAY_MAX_CONCURRENCY = int(os.environ.get("AI_GATEWAY_MAX_CONCURRENCY", "4"))
+    if not 1 <= AI_GATEWAY_MAX_CONCURRENCY <= 64:
+        raise ValueError
+except ValueError:
+    raise ValueError("AI_GATEWAY_MAX_CONCURRENCY debe ser un entero entre 1 y 64.") from None
 AI_GATEWAY_PROVIDER = os.environ.get("AI_GATEWAY_PROVIDER", "gemini")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 # Ruta al archivo PEM público que Django usa para verificar los tokens de Express.

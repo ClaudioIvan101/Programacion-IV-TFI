@@ -155,3 +155,9 @@ El código de error debe corresponder al HTTP; OpenAPI restringe esa corresponde
 Claudio ya confirmó monedas admitidas, información desconocida como `null`, presupuesto con moneda desconocida y conservación segura de los datos previos. Siguen pendientes la correspondencia completa de campos con T3, precisión y límites del monto, contacto y urgencia; Facu debe revisar el consumidor y el perfil técnico de seguridad. No se implementan ahora la combinación de datos en Express, proveedor, fake, cliente HTTP, endpoint, JWT, reintentos, idempotencia persistida, scoring ni asignación. La versión sigue siendo borrador.
 
 Referencias técnicas: [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html), [validación JSON Schema](https://python-jsonschema.readthedocs.io/en/stable/validate/) y [validador OpenAPI](https://openapi-spec-validator.readthedocs.io/en/latest/). Se eligió OpenAPI 3.1 para compartir esquemas Draft 2020-12 sin duplicar modelos por lenguaje.
+
+### Reserva y telemetría interna del turno
+
+`X-AI-Input-Limit` es opcional para consumidores T4. Express lo envía para los turnos que cuentan contra una reserva en PostgreSQL. El adaptador compara el tamaño serializado de la solicitud a Gemini más su margen de encuadre con esa reserva antes de llamar. Conserva el máximo de salida de `max_tokens`.
+
+`X-AI-Usage: entrada,salida` contiene los tokens de todos los intentos cuando hay medición completa. También puede venir con un error. Un rechazo previo a ejecutar el proveedor puede informar `0,0`. Si el gateway o el proveedor no confirman el consumo, se omite el encabezado y Express mantiene la reserva. El sobre T4 y su campo JSON `usage` siguen disponibles para consumidores existentes.

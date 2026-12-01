@@ -44,3 +44,9 @@ Cada servicio emite una línea JSON por solicitud. Ante un error emite otra lín
 ```
 
 `http.request` agrega `durationMs`. Express registra `aborted` si la conexión se cerró antes de terminar. Los logs de aplicación usan campos permitidos y omiten rutas, parámetros, cuerpos, encabezados, credenciales, tokens, datos personales y el error original. El registro de acceso del proxy usa el ID de la respuesta de Express, el estado y el tiempo. Si el transporte ya envió el encabezado y parte del cuerpo, el error se registra y se cierra la conexión.
+
+## Cuotas del turno de IA
+
+`POST /conversations/:conversationId/turn` comprueba los tokens acumulados de esa conversación y los mensajes y costo estimado acumulados del lead. Un `429` indica que el turno no entró en el presupuesto. El mensaje identifica el límite y orienta a revisión humana. Cuando el gateway se satura o falla durante un turno admitido, se conserva el flujo de revisión humana.
+
+Un cliente puede reenviar `Idempotency-Key` con el mismo contenido para recuperar un turno guardado. Si esa operación sigue pendiente o cambia el contenido, recibe `409`. Un intento admitido antes de un fallo incierto mantiene su reserva. El frontend reintenta una vez tras un fallo de transporte con la misma clave.

@@ -7,17 +7,22 @@ ni reglas de negocio ni políticas de autenticación.
 """
 
 from functools import partial
+from threading import BoundedSemaphore
+from time import monotonic
 
 from django.conf import settings
 from django.http import Http404
 
-from .http.errors import error_response, service_error_response
+from .http.errors import error_response, service_error_response, usage_headers
 from .http.preconditions import RequestRejected, open_request
 from .http.responses import json_response
 from .infra.fake_provider import fake_completion
 from .infra.gemini_provider import gemini_completion
 from .services.idempotency import DEFAULT_IDEMPOTENCY_STORE, hash_payload
-from .services.structured_completions import CompletionFailure, complete, fake_provider
+from .services.structured_completions import CompletionFailure, ZERO_USAGE, complete, fake_provider
+
+
+PROVIDER_SLOTS = BoundedSemaphore(settings.AI_GATEWAY_MAX_CONCURRENCY)
 
 
 def structured_completions(request):
@@ -27,41 +32,54 @@ def structured_completions(request):
         gateway_request = open_request(request)
     except RequestRejected as rejected:
         return error_response(
-            request, rejected.status, rejected.code, extra_headers=rejected.headers,
+            request, rejected.status, rejected.code, extra_headers={**(rejected.headers or {}), **usage_headers(ZERO_USAGE)},
         )
 
-    payload_hash = hash_payload(gateway_request.payload)
+    payload_hash = hash_payload({
+        "payload": gateway_request.payload, "input_token_limit": gateway_request.input_token_limit,
+    })
     outcome, cached = DEFAULT_IDEMPOTENCY_STORE.begin(
         gateway_request.idempotency_key,
         payload_hash,
-        timeout_seconds=gateway_request.deadline_seconds,
+        timeout_seconds=gateway_request.deadline_at - monotonic(),
     )
     if outcome == "conflict":
         return error_response(request, 409, "IDEMPOTENCY_CONFLICT")
     if outcome == "timeout":
         return error_response(request, 504, "DEADLINE_EXCEEDED")
+    if outcome == "saturated":
+        return service_error_response(request, CompletionFailure("RATE_LIMITED", usage=ZERO_USAGE))
 
     if outcome == "replay":
-        return json_response(200, cached)
+        response, reported = cached
+        return json_response(200, response, usage_headers(reported))
 
     try:
         # 2. Elige Gemini o el proveedor simulado según la configuración.
         use_gemini = settings.AI_GATEWAY_PROVIDER == "gemini"
         if use_gemini and settings.GEMINI_API_KEY:
-            provider = partial(gemini_completion, api_key=settings.GEMINI_API_KEY)
+            provider = partial(
+                gemini_completion, api_key=settings.GEMINI_API_KEY, input_token_limit=gateway_request.input_token_limit,
+            )
         elif settings.AI_GATEWAY_PROVIDER == "fake":
             provider = fake_provider
         else:
-            raise CompletionFailure("SERVICE_UNAVAILABLE")
+            raise CompletionFailure("SERVICE_UNAVAILABLE", usage=ZERO_USAGE)
         # 3. Pasa el pedido al caso de uso y recibe la respuesta ya validada.
-        response = complete(
-            gateway_request.payload,
-            deadline_seconds=gateway_request.deadline_seconds,
-            provider=provider,
-            retry_invalid=use_gemini,
-        )
+        if not PROVIDER_SLOTS.acquire(blocking=False):
+            raise CompletionFailure("RATE_LIMITED", usage=ZERO_USAGE)
+        try:
+            response, reported = complete(
+                gateway_request.payload,
+                deadline_seconds=gateway_request.deadline_at - monotonic(),
+                provider=provider,
+                retry_invalid=use_gemini,
+                input_token_limit=gateway_request.input_token_limit,
+            )
+        finally:
+            PROVIDER_SLOTS.release()
         DEFAULT_IDEMPOTENCY_STORE.complete(
-            gateway_request.idempotency_key, payload_hash, response
+            gateway_request.idempotency_key, payload_hash, (response, reported)
         )
     except CompletionFailure as failure:
         DEFAULT_IDEMPOTENCY_STORE.release(gateway_request.idempotency_key)
@@ -71,7 +89,7 @@ def structured_completions(request):
         raise
 
     # 4. Envía a Express el JSON por HTTP con estado 200.
-    return json_response(200, response)
+    return json_response(200, response, usage_headers(reported))
 
 
 def probe(request, *, check_provider=False):

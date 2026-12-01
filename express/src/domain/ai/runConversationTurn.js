@@ -1,6 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { processStructuredCompletion } from "./processStructuredCompletion.js";
+import { estimatedCost, fitsReservation, reserveFor } from "./turnUsage.js";
 import { T4_MAX_BODY_BYTES } from "./t4Limits.js";
 
 // Perfil del request T4 (contracts/schemas/request.schema.json).
@@ -13,7 +14,7 @@ const MAX_MESSAGES = 40;
 // El gateway rechaza deadlines de más de 15 s. Se pide menos para dejar margen
 // a la red y al propio procesamiento del gateway.
 const TURN_BUDGET_MS = 10_000;
-const PROVIDER_HTTP_FAILURES = new Set([502, 503, 504]);
+const PROVIDER_HTTP_FAILURES = new Set([429, 502, 503, 504]);
 const PROVIDER_CLIENT_FAILURES = new Set(["TIMEOUT", "TRANSPORT", "INVALID_RESPONSE"]);
 
 export class ConversationTurnError extends Error {
@@ -68,6 +69,7 @@ export function contextFromLead({
 export function makeRunConversationTurn({
   conversationTurnRepository,
   aiGateway,
+  budget,
   newId = randomUUID,
   now = () => new Date(),
 }) {
@@ -102,6 +104,38 @@ export function makeRunConversationTurn({
     }
     if (!request.messages.length) throw new ConversationTurnError("INVALID_CONTEXT");
 
+    let usageId;
+    let budgetOptions;
+    let measuredUsage;
+    let reservation;
+    if (budget) {
+      reservation = reserveFor(request, budget.limits);
+      const admitted = await budget.repository.reserve({
+        conversationId,
+        operationKey: idempotencyKey ?? newId(),
+        requestHash: createHash("sha256").update(content).digest("hex"),
+        usage: reservation.usage,
+        limits: budget.limits,
+      });
+      if (admitted.kind === "missing") return null;
+      if (admitted.kind === "replay") return admitted.result;
+      if (admitted.kind === "conflict") throw new ConversationTurnError("TURN_CONFLICT");
+      if (admitted.kind !== "reserved") throw new ConversationTurnError(admitted.kind);
+      usageId = admitted.id;
+      budgetOptions = {
+        inputTokenLimit: reservation.inputTokenLimit,
+        onUsage: (usage) => { measuredUsage = usage; },
+      };
+    }
+
+    async function settleUsage() {
+      if (usageId && measuredUsage && fitsReservation(measuredUsage, reservation.usage)) {
+        await budget.repository.settle(usageId, {
+          ...measuredUsage, cost: estimatedCost(measuredUsage, budget.limits),
+        });
+      }
+    }
+
     // Se fija el instante del turno antes de salir a la red: sirve para el
     // deadline y para ordenar los dos mensajes que se van a persistir.
     const turnAt = now();
@@ -116,6 +150,7 @@ export function makeRunConversationTurn({
         context,
         turnAt,
         turnResult: result,
+        ...(usageId && { usageId }),
       });
       if (saved === null) throw new ConversationTurnError("TURN_CONFLICT");
       return result;
@@ -132,10 +167,12 @@ export function makeRunConversationTurn({
     try {
       // 1. Espera los datos de Django ya validados por el cliente HTTP.
       responseBody = await aiGateway.structuredCompletion(request, {
-        idempotencyKey: idempotencyKey ?? newId(),
+        idempotencyKey: usageId ?? idempotencyKey ?? newId(),
         deadline,
+        ...budgetOptions,
       });
     } catch (error) {
+      await settleUsage();
       // El gateway ya agotó su política de reintentos. No iniciar otro intento
       // ni tratar errores de autenticación o de solicitud como fallos del proveedor.
       if (PROVIDER_CLIENT_FAILURES.has(error?.code) ||
@@ -145,6 +182,7 @@ export function makeRunConversationTurn({
       throw new ConversationTurnError(error?.code ?? "INTERNAL_ERROR");
     }
 
+    await settleUsage();
     let processed;
     try {
       // 2. Combina los datos de la respuesta con el contexto anterior.

@@ -6,6 +6,7 @@ from .responses import json_response
 MESSAGE = "No se pudo completar la solicitud."
 
 SERVICE_ERRORS = {
+    "RATE_LIMITED": (429, {"Retry-After": "1"}),
     "SERVICE_UNAVAILABLE": (503, {"Retry-After": "1"}),
     "INVALID_PROVIDER_RESPONSE": (502, None),
     "INTERNAL_ERROR": (500, None),
@@ -23,9 +24,15 @@ def error_response(request, status, code, *, extra_headers=None):
     )
 
 
+def usage_headers(usage):
+    if usage is None:
+        return {}
+    return {"X-AI-Usage": f'{usage["input_tokens"]},{usage["output_tokens"]}'}
+
+
 def service_error_response(request, failure):
     status, headers = SERVICE_ERRORS[failure.code]
-    return error_response(request, status, failure.code, extra_headers=headers)
+    return error_response(request, status, failure.code, extra_headers={**(headers or {}), **usage_headers(failure.usage)})
 
 
 def bad_request(request, exception):

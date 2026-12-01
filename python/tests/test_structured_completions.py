@@ -6,6 +6,8 @@ no se parchea la autenticación.
 """
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import BoundedSemaphore, Event
 from io import BytesIO
 import tempfile
 import time
@@ -220,12 +222,12 @@ class StructuredCompletionsTests(SimpleTestCase):
 
     # --- Fallos del proveedor ----------------------------------------------
 
-    def gemini_response(self, text):
+    def gemini_response(self, text, *, input_tokens=20, output_tokens=9, thoughts=0):
         return BytesIO(json.dumps({
             "status": "completed",
             "model": "gemini-3.1-flash-lite",
             "steps": [{"type": "model_output", "content": [{"type": "text", "text": text}]}],
-            "usage": {"total_input_tokens": 20, "total_output_tokens": 9},
+            "usage": {"total_input_tokens": input_tokens, "total_output_tokens": output_tokens, "total_thought_tokens": thoughts},
         }).encode())
 
     @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="test-key")
@@ -249,6 +251,7 @@ class StructuredCompletionsTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["data"], expected)
+        self.assertEqual(response["X-AI-Usage"], "40,18")
         self.assertEqual(response.json()["usage"], {"input_tokens": 40, "output_tokens": 18})
         self.assertEqual(call.call_count, 2)
         sent = call.call_args.args[0]
@@ -268,7 +271,9 @@ class StructuredCompletionsTests(SimpleTestCase):
             self.gemini_response("not-json"),
             self.gemini_response("{}"),
         ]) as call:
-            self.assert_error(self.post(example("request-partial")), 502, "INVALID_PROVIDER_RESPONSE")
+            response = self.post(example("request-partial"))
+            self.assert_error(response, 502, "INVALID_PROVIDER_RESPONSE")
+        self.assertEqual(response["X-AI-Usage"], "40,18")
         self.assertEqual(call.call_count, 2)
 
     @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="")
@@ -295,3 +300,80 @@ class StructuredCompletionsTests(SimpleTestCase):
             response = self.post(example("request-complete"))
             self.assert_error(response, 503, "SERVICE_UNAVAILABLE")
             self.assertEqual(response["Retry-After"], "1")
+
+    @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="test-key")
+    def test_input_limit_is_checked_before_gemini_is_called(self):
+        with patch("ai_gateway.infra.gemini_provider.urlopen") as call:
+            response = self.post(example("request-partial"), headers={"X-AI-Input-Limit": "100"})
+            self.assert_error(response, 429, "RATE_LIMITED")
+        self.assertEqual(response["X-AI-Usage"], "0,0")
+        call.assert_not_called()
+
+    @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="test-key")
+    def test_gemini_output_counts_thoughts_and_stops_when_the_reserved_limit_is_exceeded(self):
+        request = example("request-partial")
+        raw = json.dumps(example("response-follow-up")["data"])
+        with patch("ai_gateway.infra.gemini_provider.urlopen", return_value=self.gemini_response(raw, thoughts=4)):
+            response = self.post(request, headers={"X-AI-Input-Limit": "12000", "Idempotency-Key": "thoughts"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["X-AI-Usage"], "20,13")
+
+        with patch("ai_gateway.infra.gemini_provider.urlopen",
+                   return_value=self.gemini_response(raw, output_tokens=request["max_tokens"], thoughts=1)) as call:
+            response = self.post(request, headers={"X-AI-Input-Limit": "12000", "Idempotency-Key": "over"})
+            self.assert_error(response, 502, "INVALID_PROVIDER_RESPONSE")
+            self.assertNotIn("X-AI-Usage", response)
+        call.assert_called_once()
+
+    @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="test-key")
+    def test_gemini_429_and_timeout_keep_uncertain_usage_without_retry(self):
+        for error, status, code in (
+            (HTTPError("https://example.test", 429, "private detail", {}, None), 429, "RATE_LIMITED"),
+            (TimeoutError(), 504, "DEADLINE_EXCEEDED"),
+        ):
+            with self.subTest(status=status), patch("ai_gateway.infra.gemini_provider.urlopen", side_effect=error) as call:
+                response = self.post(example("request-partial"))
+                self.assert_error(response, status, code)
+                self.assertNotIn("X-AI-Usage", response)
+                call.assert_called_once()
+
+    def test_gateway_rejects_saturation_immediately_and_reopens_after_one_request(self):
+        started = Event()
+        release = Event()
+        payload = example("request-partial")
+        result = example("response-follow-up")
+
+        def finish_provider(*args, **kwargs):
+            started.set()
+            if not release.wait(timeout=4):
+                raise RuntimeError("El test no liberó el proveedor.")
+            return result
+
+        with patch("ai_gateway.views.PROVIDER_SLOTS", BoundedSemaphore(1)), patch(
+            "ai_gateway.views.fake_provider", side_effect=finish_provider
+        ) as provider, ThreadPoolExecutor(max_workers=1) as executor:
+            first = executor.submit(self.post, payload, headers={"Idempotency-Key": "first"})
+            try:
+                self.assertTrue(started.wait(timeout=4))
+                second = self.post(payload, headers={"Idempotency-Key": "second"})
+                self.assert_error(second, 429, "RATE_LIMITED")
+                self.assertEqual(second["Retry-After"], "1")
+                self.assertEqual(second["X-AI-Usage"], "0,0")
+                self.assertEqual(provider.call_count, 1)
+            finally:
+                release.set()
+            self.assertEqual(first.result(timeout=4).status_code, 200)
+            self.assertEqual(self.post(payload, headers={"Idempotency-Key": "second"}).status_code, 200)
+            self.assertEqual(provider.call_count, 2)
+
+
+    def test_full_idempotency_store_never_evicts_running_operation(self):
+        from ai_gateway.services.idempotency import IdempotencyStore
+
+        store = IdempotencyStore(max_entries=1)
+        self.assertEqual(store.begin("first", "hash", timeout_seconds=1), ("acquired", None))
+        self.assertEqual(store.begin("second", "hash", timeout_seconds=1), ("saturated", None))
+        self.assertEqual(store.begin("first", "hash", timeout_seconds=0.001), ("timeout", None))
+        store.complete("first", "hash", {})
+        self.assertEqual(store.begin("first", "hash", timeout_seconds=1), ("replay", {}))
+        self.assertEqual(store.begin("second", "hash", timeout_seconds=1), ("acquired", None))

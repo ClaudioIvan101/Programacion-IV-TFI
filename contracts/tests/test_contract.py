@@ -193,6 +193,10 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(self.spec["security"], [{"serviceJwt": []}])
         self.assertEqual(self.spec["components"]["securitySchemes"]["serviceJwt"]["scheme"], "bearer")
         params = {p["name"]: p for p in self.operation["parameters"]}
+        budget = params.pop("X-AI-Input-Limit")
+        self.assertEqual((budget["required"], budget["in"]), (False, "header"))
+        self.assertEqual(budget["schema"]["minimum"], 1)
+        self.assertIn("X-AI-Usage", self.operation["responses"]["200"]["headers"])
         self.assertEqual(set(params), {"Idempotency-Key", "X-Request-Id", "X-Deadline"})
         schemas = {name: p["schema"] for name, p in params.items()}
         self.assertTrue(all(p["required"] and p["in"] == "header" for p in params.values()))

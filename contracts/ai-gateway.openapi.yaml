@@ -48,6 +48,15 @@ paths:
           type: string
           format: date-time
           pattern: Z$
+      - name: X-AI-Input-Limit
+        in: header
+        required: false
+        description: Presupuesto interno por intento. El gateway rechaza una entrada
+          fuera de este margen antes de despacharla a Gemini.
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 999999
       requestBody:
         required: true
         content:
@@ -64,6 +73,8 @@ paths:
         '200':
           description: Resultado estructurado. No autoriza cambios comerciales.
           headers:
+            X-AI-Usage:
+              $ref: '#/components/headers/AiUsage'
             X-Request-Id:
               description: UUID de correlación. El gateway genera uno si el
                 encabezado recibido falta o es inválido.
@@ -83,6 +94,8 @@ paths:
         '400':
           description: INVALID_REQUEST; ver README para semántica y reintentos.
           headers:
+            X-AI-Usage:
+              $ref: '#/components/headers/AiUsage'
             X-Request-Id:
               description: UUID de correlación. El gateway genera uno si el
                 encabezado recibido falta o es inválido.
@@ -109,6 +122,8 @@ paths:
         '401':
           description: UNAUTHENTICATED; ver README para semántica y reintentos.
           headers:
+            X-AI-Usage:
+              $ref: '#/components/headers/AiUsage'
             X-Request-Id:
               description: UUID de correlación. El gateway genera uno si el
                 encabezado recibido falta o es inválido.
@@ -140,6 +155,8 @@ paths:
         '403':
           description: FORBIDDEN; ver README para semántica y reintentos.
           headers:
+            X-AI-Usage:
+              $ref: '#/components/headers/AiUsage'
             X-Request-Id:
               description: UUID de correlación. El gateway genera uno si el
                 encabezado recibido falta o es inválido.
@@ -166,6 +183,8 @@ paths:
         '409':
           description: IDEMPOTENCY_CONFLICT; ver README para semántica y reintentos.
           headers:
+            X-AI-Usage:
+              $ref: '#/components/headers/AiUsage'
             X-Request-Id:
               description: UUID de correlación. El gateway genera uno si el
                 encabezado recibido falta o es inválido.
@@ -192,6 +211,8 @@ paths:
         '413':
           description: PAYLOAD_TOO_LARGE; ver README para semántica y reintentos.
           headers:
+            X-AI-Usage:
+              $ref: '#/components/headers/AiUsage'
             X-Request-Id:
               description: UUID de correlación. El gateway genera uno si el
                 encabezado recibido falta o es inválido.
@@ -218,6 +239,8 @@ paths:
         '429':
           description: RATE_LIMITED; ver README para semántica y reintentos.
           headers:
+            X-AI-Usage:
+              $ref: '#/components/headers/AiUsage'
             X-Request-Id:
               description: UUID de correlación. El gateway genera uno si el
                 encabezado recibido falta o es inválido.
@@ -251,6 +274,8 @@ paths:
         '502':
           description: INVALID_PROVIDER_RESPONSE; ver README para semántica y reintentos.
           headers:
+            X-AI-Usage:
+              $ref: '#/components/headers/AiUsage'
             X-Request-Id:
               description: UUID de correlación. El gateway genera uno si el
                 encabezado recibido falta o es inválido.
@@ -277,6 +302,8 @@ paths:
         '503':
           description: SERVICE_UNAVAILABLE; ver README para semántica y reintentos.
           headers:
+            X-AI-Usage:
+              $ref: '#/components/headers/AiUsage'
             X-Request-Id:
               description: UUID de correlación. El gateway genera uno si el
                 encabezado recibido falta o es inválido.
@@ -310,6 +337,8 @@ paths:
         '504':
           description: DEADLINE_EXCEEDED; ver README para semántica y reintentos.
           headers:
+            X-AI-Usage:
+              $ref: '#/components/headers/AiUsage'
             X-Request-Id:
               description: UUID de correlación. El gateway genera uno si el
                 encabezado recibido falta o es inválido.
@@ -336,6 +365,8 @@ paths:
         '500':
           description: INTERNAL_ERROR; fallo interno sin detalles sensibles.
           headers:
+            X-AI-Usage:
+              $ref: '#/components/headers/AiUsage'
             X-Request-Id:
               description: UUID de correlación. El gateway genera uno si el
                 encabezado recibido falta o es inválido.
@@ -360,6 +391,13 @@ paths:
                       message: No se pudo completar la solicitud.
                       request_id: 8e76b390-b948-4a72-9db7-82af3325c910
 components:
+  headers:
+    AiUsage:
+      description: Tokens totales de entrada y salida separados por coma. Se omite
+        si algún intento no tiene consumo confirmado.
+      schema:
+        type: string
+        pattern: '^[0-9]+,[0-9]+$'
   securitySchemes:
     serviceJwt:
       type: http
