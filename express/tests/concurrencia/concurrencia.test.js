@@ -10,18 +10,21 @@ import { makeQualificationUseCases } from '../../src/domain/leads/qualifyLead.js
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 
-test('Concurrencia (Grupo 8): 50 turnos simultáneos en la misma conversación producen un solo turno guardado sin respuestas contradictorias', async (t) => {
+test('Concurrencia (Grupo 8): 50 turnos simultáneos en la misma conversación producen un solo turno guardado sin respuestas contradictorias', { timeout: 15_000 }, async (t) => {
   const conversationId = randomUUID();
   let version = 1;
   let context = null;
   const savedMessages = [];
   let gatewayCalls = 0;
+  const requestCount = 50;
+  const allSnapshotsLoaded = Promise.withResolvers();
+  let barrierTimeout;
+  t.after(() => clearTimeout(barrierTimeout));
 
   // Simula el comportamiento real de conversationTurnRepository (lectura + bloqueo optimista por versión en saveTurn).
   const conversationTurnRepository = {
     async loadTurn(id) {
       if (id !== conversationId) return null;
-      await tick();
       return {
         id: conversationId,
         version: String(version),
@@ -38,7 +41,6 @@ test('Concurrencia (Grupo 8): 50 turnos simultáneos en la misma conversación p
       };
     },
     async saveTurn({ conversationId: id, version: expectedVersion, leadContent, assistantContent, context: nextContext }) {
-      await tick();
       if (id !== conversationId || expectedVersion !== String(version)) return null;
       version += 1;
       context = nextContext;
@@ -54,7 +56,17 @@ test('Concurrencia (Grupo 8): 50 turnos simultáneos en la misma conversación p
     async structuredCompletion(request) {
       gatewayCalls += 1;
       const callNumber = gatewayCalls;
-      await tick();
+      // No turn may save until every request has loaded the same version.
+      if (gatewayCalls === 1) {
+        barrierTimeout = setTimeout(() => {
+          allSnapshotsLoaded.reject(new Error('Not all requests reached the snapshot barrier'));
+        }, 5_000);
+      }
+      if (gatewayCalls === requestCount) {
+        clearTimeout(barrierTimeout);
+        allSnapshotsLoaded.resolve();
+      }
+      await allSnapshotsLoaded.promise;
       const last = request.messages.at(-1)?.content ?? '';
       return {
         data: {
@@ -84,12 +96,15 @@ test('Concurrencia (Grupo 8): 50 turnos simultáneos en la misma conversación p
     },
   });
   const server = app.listen(0, '127.0.0.1');
-  t.after(() => new Promise((resolve) => server.close(resolve)));
+  t.after(() => new Promise((resolve) => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
   await once(server, 'listening');
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
   const responses = await Promise.all(
-    Array.from({ length: 50 }, (_, index) =>
+    Array.from({ length: requestCount }, (_, index) =>
       fetch(`${baseUrl}/conversations/${conversationId}/turn`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer admin' },
