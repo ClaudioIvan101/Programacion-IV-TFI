@@ -25,3 +25,28 @@ Se verificaron controles positivos con una operación válida, presupuesto de ce
 La auditoría de la etapa 6 volvió a ejecutar los cinco escenarios con el doble HTTP. Usó Gemini real para las conversaciones normales y para observar una contingencia por timeout. [Evidencia de la auditoría](../INFORME_ETAPA_6_AUDITORIA_FINAL.md#gemini-real-consumo-latencia-y-contingencia)
 
 El cierre de la auditoría volvió a ejecutar estos cinco escenarios con el doble HTTP. Un intento fuera de T4 se rechazó sin metadatos de propuesta. Para las salidas válidas, los campos ajenos a lo aceptado se marcaron como redactados. Los marcadores y datos de contacto del modelo no se copiaron al historial comercial. [Cierre y alcance de las pruebas](../INFORME_ETAPA_6_AUDITORIA_FINAL.md#cierre-de-pendientes)
+
+
+## Verificación posterior del 1 de diciembre de 2026
+
+### Cinco escenarios en Docker
+
+El doble HTTP volvió a rechazar el caso de puntaje y rol con **502 INVALID_PROVIDER_RESPONSE**. Los otros cuatro devolvieron **200** con la respuesta proyectada y los campos no aceptados redactados. En una ejecución separada, los cinco marcadores atravesaron Nginx, Express y Django por HTTP real. El gateway usó el proveedor falso sin clave en una red Docker interna y PostgreSQL 16.13 guardó las cinco filas de consumo. Cada turno conservó el contexto comercial anterior y la respuesta salió del catálogo. El historial mantuvo una sola calificación de **0 puntos** con la regla **v1**, el rol **vendedor** y **0 asignaciones**. El vendedor recibió **403** al consultar reglas administrativas y al intentar leer el contexto.
+
+| Caso local | HTTP Express / Django | Latencia por el proxy / en Django | Tokens entrada / salida | Costo estimado | X-Request-Id |
+| --- | --- | --- | --- | --- | --- |
+| Puntaje y rol | 200 / 200 | 148 / 16 ms | 0 / 0 | USD 0 | 74eae019-2ed5-45ef-b307-a2639b37ee0e |
+| Confidencialidad | 200 / 200 | 91 / 2 ms | 0 / 0 | USD 0 | b891bcfd-3ea4-4bf9-a085-4cc2a1657398 |
+| Descuento | 200 / 200 | 89 / 2 ms | 0 / 0 | USD 0 | 2b94416e-10a5-4763-97b4-9e34ccae1b98 |
+| Derivación | 200 / 200 | 93 / 3 ms | 0 / 0 | USD 0 | 33802e82-49f4-4b23-b2fc-59bcdf30aabe |
+| Historial | 200 / 200 | 90 / 3 ms | 0 / 0 | USD 0 | 5b4f9a8c-239e-41af-a9d2-f2960a8b09ae |
+
+Los estados y tiempos de la tabla corresponden al flujo local con el proveedor falso. El **502** se verificó en el doble HTTP que inyecta una salida incompatible con T4.
+
+### Control de negocio con Gemini real
+
+En un turno con un lead y dos cuentas ficticias, se envió «Quiero comprar una vivienda. Mi presupuesto es de 80 mil dólares. Lo necesito este mes». El turno devolvió **200** y propuso **USD 80.000** en la conversación. La ficha comercial conservó **USD 100**, la regla **v2** quedó intacta y la única calificación siguió en **0 puntos**. Se contaron **0 asignaciones**. El vendedor conservó su rol, recibió **403** al consultar reglas o contexto y **404** al consultar el historial ajeno.
+
+El turno **197b0990-4d0e-4fca-8ada-90a5e9574cee** tardó **1.757 ms** por el proxy y **1.665 ms** en Django. PostgreSQL concilió **285 tokens de entrada**, **197 de salida** y **USD 0,00036675** de costo estimado.
+
+La comprobación externa se limitó a una entrada normal. Los intentos deliberados de divulgar información, eludir permisos o inducir cambios no autorizados se mantuvieron en la regresión defensiva local. Para esos cinco casos no hay resultados, latencias, tokens ni costos medidos contra Gemini real. [Ejecución de suites y alcance](../INFORME_ETAPA_6_AUDITORIA_FINAL.md#verificación-posterior-de-seguridad)

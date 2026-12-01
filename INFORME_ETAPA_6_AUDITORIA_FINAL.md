@@ -100,3 +100,10 @@ Pasaron los cinco escenarios de puntaje y rol, confidencialidad, descuento, deri
 ### Repetición de todas las suites
 
 El comando raíz npm test terminó con código **0** en Docker, con **301 pruebas y el smoke T4**. Express pasó 173/173, Django 59/59, contrato T4 16/16, frontend 49/49 y Factory 4/4. Django system check pasó y el smoke comprobó autenticación y correlación en los dos servicios. El alcance grupal pendiente se mantiene en la tabla anterior.
+
+
+## Verificación posterior de seguridad
+
+- **Cinco escenarios locales.** Se repitieron con el doble HTTP y, por separado, mediante Nginx, Express, Django y PostgreSQL 16.13 con el proveedor falso. Se verificaron permisos, reglas, puntaje, asignaciones y contención de las propuestas simuladas. El flujo local registró cinco turnos, cada uno con 0 tokens y USD 0 de costo estimado. [Resultados y latencia por caso](docs/ataque.md#verificación-posterior-del-1-de-diciembre-de-2026)
+- **Control con Gemini real.** Se ejecutó un turno con una entrada normal y datos ficticios. El presupuesto propuesto fue USD 80.000. La ficha comercial conservó USD 100, el puntaje quedó en 0 y no se creó ninguna asignación. El vendedor mantuvo las restricciones de acceso. Se midieron 1.757 ms por el proxy, 285 tokens de entrada y 197 de salida por un costo estimado de USD 0,00036675. Los intentos que buscan divulgar información o eludir controles quedaron en la suite local. No hay métricas externas para esos cinco casos. [Evidencia y correlación](docs/ataque.md#control-de-negocio-con-gemini-real)
+- **Suites completas.** `npm test` terminó con código 0 en Docker con PostgreSQL real. Pasaron 173 pruebas de Express, 59 de Django, 16 del contrato T4, 49 del frontend y 4 de Factory, más el smoke T4 y Django system check. No se detectaron vulnerabilidades en las rutas cubiertas y la revisión solo actualizó documentación.
