@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: leadqual_test
+      POSTGRES_USER: leadqual_test
+      POSTGRES_PASSWORD: local_test_only
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "leadqual_test", "-d", "leadqual_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  express:
+    build:
+      context: .
+      dockerfile: express/Dockerfile
+    environment:
+      NODE_ENV: test
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: leadqual_test
+      PGUSER: leadqual_test
+      PGPASSWORD: local_test_only
+      RUN_CAPTURE_DB_TESTS: "1"
+      RUN_USERS_DB_TESTS: "1"
+      RUN_ASSIGNMENT_DB_TESTS: "1"
+    command: ["sh", "-ec", "npm run migrate && npm test"]
+
+  suites:
+    build:
+      context: .
+      dockerfile: scripts/test.Dockerfile
+    network_mode: none
+    environment:
+      AI_GATEWAY_PROVIDER: fake
+      T4_SMOKE_PYTHON: python
+
+networks:
+  default:
+    internal: true

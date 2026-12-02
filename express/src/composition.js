@@ -1,3 +1,5 @@
+import { parseAiLimits } from "./config/aiLimits.js";
+import { createPostgresAiTurnUsageRepository } from "./infra/aiTurnUsageRepository.js";
 import { createApp } from "./app.js";
 import { createPerformanceMetrics } from "./infra/performanceMetrics.js";
 import { securityConfigFromEnv } from "./config/security.js";
@@ -49,7 +51,7 @@ function loadSchema(name) {
  * operación no existe (el router responde 503); con configuración a medias o
  * inválida el proceso no arranca, para no fingir un asistente que no funciona.
  */
-async function buildConversationTurn({ conversationTurnRepository }) {
+async function buildConversationTurn({ conversationTurnRepository, aiTurnUsageRepository }) {
   const baseUrl = process.env.AI_GATEWAY_URL;
   const privateKeyFile = process.env.SERVICE_JWT_PRIVATE_KEY_FILE;
   if (!baseUrl && !privateKeyFile) return null;
@@ -95,7 +97,10 @@ async function buildConversationTurn({ conversationTurnRepository }) {
     httpAuthorization: { origin, environment: process.env.NODE_ENV },
   });
 
-  return makeRunConversationTurn({ conversationTurnRepository, aiGateway });
+  return makeRunConversationTurn({
+    conversationTurnRepository, aiGateway,
+    budget: { repository: aiTurnUsageRepository, limits: parseAiLimits() },
+  });
 }
 
 // Aquí elegimos los adaptadores y conectamos las dependencias.
@@ -109,7 +114,10 @@ const qualificationRepository = createPostgresQualificationRepository(pool);
 const conversationTurnRepository = createPostgresConversationTurnRepository(pool);
 const idempotencyStore = createPostgresIdempotencyStore(pool);
 // Puede ser null si el gateway de IA no está configurado en este despliegue.
-const runConversationTurn = await buildConversationTurn({ conversationTurnRepository });
+const runConversationTurn = await buildConversationTurn({
+  conversationTurnRepository,
+  aiTurnUsageRepository: createPostgresAiTurnUsageRepository(pool),
+});
 // La clave HS256 de usuarios se usa solo dentro de Express.
 const secretHex = process.env.JWT_SECRET_HEX;
 const authenticate = createJwtAuthenticator({

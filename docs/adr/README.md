@@ -1,13 +1,13 @@
 # Decisiones de arquitectura
 
-Pendientes de redactar. Estos números no representan decisiones aprobadas.
+Documentos de decisiones; el estado de aprobación corresponde al equipo.
 
-- [ ] ADR-001
-- [ ] ADR-002
+- [x] [ADR-001: ESM](001-esm.md)
+- [x] [ADR-002: PostgreSQL y SQL directo](002-postgresql-sql.md)
 - [ ] ADR-003
 - [ ] ADR-004
 - [ ] ADR-005
-- [ ] ADR-006
+- [x] [ADR-006 — AI Gateway](ADR-006-ai-gateway.md)
 
 ## Plantilla
 

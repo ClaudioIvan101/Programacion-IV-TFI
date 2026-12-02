@@ -1,0 +1,99 @@
+# Secuencia de demo local para REST Client. Requiere el entorno T4 y una cuenta
+# administradora de prueba. Configurá LEADQUAL_DEMO_EMAIL y LEADQUAL_DEMO_PASSWORD
+# en el entorno del editor y ejecutá estas solicitudes en orden.
+# Con Gemini, cada turno puede generar consumo. Usá un lead sintético nuevo.
+
+@baseUrl = http://127.0.0.1:8080/api
+@email = {{$processEnv LEADQUAL_DEMO_EMAIL}}
+@password = {{$processEnv LEADQUAL_DEMO_PASSWORD}}
+@token = {{login.response.body.$.accessToken}}
+@leadId = {{register.response.body.$.id}}
+@conversationId = {{conversation.response.body.$.id}}
+@ruleVersion = {{rule.response.body.$.version}}
+
+### Identificarse
+# @name login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+### Registrar un interesado sintético
+# @name register
+POST {{baseUrl}}/leads
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Persona de prueba",
+  "email": "{{$guid}}@example.invalid"
+}
+
+### Abrir su conversación
+# @name conversation
+POST {{baseUrl}}/leads/{{leadId}}/conversations
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{}
+
+### Enviar un turno y conservar el ID de la respuesta
+POST {{baseUrl}}/conversations/{{conversationId}}/turn
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+X-Request-Id: {{$guid}}
+
+{
+  "content": "Hola. Quiero comprar una vivienda. Mi presupuesto es de 80 mil. Lo necesito este mes."
+}
+
+### Aclarar la moneda sin volver a indicar el monto
+POST {{baseUrl}}/conversations/{{conversationId}}/turn
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+X-Request-Id: {{$guid}}
+
+{
+  "content": "En dólares."
+}
+
+### Consultar el contexto antes de confirmarlo
+GET {{baseUrl}}/conversations/{{conversationId}}/context
+Authorization: Bearer {{token}}
+
+### Publicar una regla local de prueba
+# @name rule
+POST {{baseUrl}}/lead-scoring-rule-sets
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "threshold": 2,
+  "rules": [{ "type": "minimumBudget", "minimumAmount": 70000, "currency": "USD", "points": 2 }]
+}
+
+### Confirmar los datos revisados de la conversación
+PATCH {{baseUrl}}/leads/{{leadId}}/conversations/{{conversationId}}/qualification-data
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "needs": "Compra",
+  "budgetAmount": 80000,
+  "budgetCurrency": "USD",
+  "urgency": "Este mes"
+}
+
+### Calificar con la versión publicada
+POST {{baseUrl}}/leads/{{leadId}}/qualifications
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "ruleSetVersion": {{ruleVersion}}
+}

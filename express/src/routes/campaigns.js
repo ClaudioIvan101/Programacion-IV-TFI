@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { HttpError } from "../http/HttpError.js";
 import { requireUserRole } from "../middlewares/requireUserRole.js";
 import {
   InvalidCampaignError,
@@ -39,9 +40,7 @@ export function createCampaignRouter({ createCampaign, listCampaigns, getCampaig
     const query = listQuerySchema.safeParse(req.query);
 
     if (!query.success) {
-      return res.status(400).json({
-        error: "Parámetros de consulta inválidos."
-      });
+      throw new HttpError(400, "Parámetros de consulta inválidos.");
     }
 
     // Valores predeterminados cuando no se envían parámetros.
@@ -53,9 +52,7 @@ export function createCampaignRouter({ createCampaign, listCampaigns, getCampaig
       !Number.isSafeInteger(page) || page > 10000 ||
       !Number.isSafeInteger(limit) || limit > 100
     ) {
-      return res.status(400).json({
-        error: "Paginación fuera del rango permitido."
-      });
+      throw new HttpError(400, "Paginación fuera del rango permitido.");
     }
 
     // Delegamos la operación al caso de uso.
@@ -70,19 +67,14 @@ export function createCampaignRouter({ createCampaign, listCampaigns, getCampaig
       .toLowerCase();
 
     if (mediaType !== "application/json") {
-      return res.status(415).json({
-        error: "El cuerpo debe enviarse como application/json.",
-      });
+      throw new HttpError(415, "El cuerpo debe enviarse como application/json.");
     }
 
     const body = campaignBodySchema.safeParse(req.body);
     const query = campaignQuerySchema.safeParse(req.query);
 
     if (!body.success || !query.success) {
-      return res.status(400).json({
-        error:
-          "El cuerpo contiene campos inválidos, faltantes o desconocidos, o se enviaron parámetros de consulta no permitidos.",
-      });
+      throw new HttpError(400, "El cuerpo contiene campos inválidos, faltantes o desconocidos, o se enviaron parámetros de consulta no permitidos.");
     }
 
     try {
@@ -93,9 +85,7 @@ export function createCampaignRouter({ createCampaign, listCampaigns, getCampaig
       return res.status(201).json(campaign);
     } catch (error) {
       if (error instanceof InvalidCampaignError) {
-        return res.status(422).json({
-          error: error.message,
-        });
+        throw new HttpError(422, error.message);
       }
 
       // Express envía los errores de funciones async
@@ -111,19 +101,14 @@ export function createCampaignRouter({ createCampaign, listCampaigns, getCampaig
     const query = campaignQuerySchema.safeParse(req.query);
 
     if (!id.success || !query.success) {
-      return res.status(400).json({
-        error:
-          "El identificador debe ser un UUID válido y no se admiten parámetros de consulta.",
-      });
+      throw new HttpError(400, "El identificador debe ser un UUID válido y no se admiten parámetros de consulta.");
     }
 
     // Ejecutamos el caso de uso con el identificador validado.
     const campaign = await getCampaignById(id.data);
 
     if (campaign === null) {
-      return res.status(404).json({
-        error: "Campaña no encontrada.",
-      });
+      throw new HttpError(404, "Campaña no encontrada.");
     }
 
     return res.status(200).json(campaign);

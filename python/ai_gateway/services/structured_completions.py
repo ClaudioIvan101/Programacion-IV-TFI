@@ -1,88 +1,107 @@
-"""Caso de uso: obtener y validar una respuesta estructurada del proveedor de IA.
-
-No conoce Django ni HTTP. Recibe la carga ya validada y un presupuesto de tiempo
-en segundos; devuelve la respuesta del contrato T4 con su latencia medida.
-"""
+"""Ejecuta un turno de IA con plazo, validación y contabilidad de intentos."""
 
 from math import isfinite
 from time import monotonic
 
 from ..infra.fake_provider import fake_completion
 from ..validators.t4 import RESPONSE_VALIDATOR
+from .conversation_policy import declared_facts, project_response, proposal_summary
+
+
+ZERO_USAGE = {"input_tokens": 0, "output_tokens": 0}
+
+
+class InputBudgetExceeded(Exception):
+    """El adaptador comprobó el presupuesto antes de despachar al proveedor."""
 
 
 class CompletionFailure(Exception):
-    """Fallo conocido del flujo, identificado por código y sin detalles HTTP.
-
-    El adaptador HTTP decide qué estado corresponde a cada código; así el caso
-    de uso no arrastra la tabla de estados ni encabezados.
-    """
-
-    def __init__(self, code):
+    def __init__(self, code, *, usage=None):
         super().__init__(code)
         self.code = code
+        self.usage = usage
 
 
 def fake_provider(payload, *, timeout, retry):
-    """Selecciona el escenario determinista para pruebas."""
     context = payload["context"]
     partial = not (
         all(value is not None for value in context.values())
         and all(value is not None for value in context["contacto"].values())
         and context["presupuesto"]["moneda"] is not None
     )
-    return fake_completion(partial=partial)
+    response = fake_completion(partial=partial)
+    if _valid_response(response):
+        return {**response, "data": project_response(payload, declared_facts(payload))}
+    return response
 
 
-def complete(payload, *, deadline_seconds, provider, retry_invalid=False):
-    """Ejecuta el proveedor y garantiza que el resultado respete el contrato T4.
-
-    `deadline_seconds` es el presupuesto restante que calculó el adaptador HTTP.
-    El caso de uso mide su propio tiempo: no recibe relojes ni encabezados del
-    transporte, solo cuánto tiempo tiene permitido trabajar.
-    """
+def complete(payload, *, deadline_seconds, provider, model, retry_invalid=False, input_token_limit=None):
+    """Devuelve T4, el uso medido y una descripción sin valores de la propuesta."""
     started = monotonic()
+    usage = ZERO_USAGE.copy()
+    measured = True
 
-    usage = {"input_tokens": 0, "output_tokens": 0}
+    def failure(code):
+        return CompletionFailure(code, usage=usage if measured else None)
+
     for attempt in range(2 if retry_invalid else 1):
         remaining = deadline_seconds - (monotonic() - started)
         if remaining <= 0:
-            raise CompletionFailure("DEADLINE_EXCEEDED")
+            raise failure("DEADLINE_EXCEEDED")
         try:
-            # 1. Llama al proveedor con el tiempo que queda para responder.
             response = provider(payload, timeout=remaining, retry=bool(attempt))
-        except TimeoutError:
-            raise CompletionFailure("DEADLINE_EXCEEDED") from None
-        except OSError:
-            raise CompletionFailure("SERVICE_UNAVAILABLE") from None
+        except CompletionFailure:
+            raise
+        except InputBudgetExceeded:
+            raise failure("RATE_LIMITED") from None
+        except (TimeoutError, OSError) as error:
+            code = "DEADLINE_EXCEEDED" if isinstance(error, TimeoutError) else "SERVICE_UNAVAILABLE"
+            raise CompletionFailure(code) from None
         except ValueError:
+            measured = False
             continue
         except Exception:
             raise CompletionFailure("INTERNAL_ERROR") from None
 
         attempt_usage = response.get("usage") if isinstance(response, dict) else None
-        if isinstance(attempt_usage, dict):
+        if isinstance(attempt_usage, dict) and all(
+            type(attempt_usage.get(key)) is int and attempt_usage[key] >= 0 for key in usage
+        ):
+            if input_token_limit is not None and (
+                attempt_usage["input_tokens"] > input_token_limit
+                or attempt_usage["output_tokens"] > payload["max_tokens"]
+            ):
+                # Mantener la reserva ante telemetría fuera del presupuesto y frenar el reintento.
+                raise CompletionFailure("INVALID_PROVIDER_RESPONSE")
             for key in usage:
-                count = attempt_usage.get(key)
-                if type(count) is int and count >= 0:
-                    usage[key] += count
-        # 2. Valida la respuesta con T4 y revisa que la pregunta apunte a un dato faltante.
+                usage[key] += attempt_usage[key]
+        else:
+            measured = False
+
         if _valid_response(response):
             elapsed = monotonic() - started
             if elapsed > deadline_seconds:
-                raise CompletionFailure("DEADLINE_EXCEEDED")
-            # 3. Devuelve la respuesta válida con el tiempo que tardó.
-            return {**response, "usage": usage, "latency_ms": int(elapsed * 1000)}
+                raise failure("DEADLINE_EXCEEDED")
+            proposal = response["data"]["extracted_data"]
+            projected = project_response(payload, proposal)
+            result = {
+                "data": projected,
+                "usage": usage,
+                "model": model,
+                "latency_ms": int(elapsed * 1000),
+            }
+            if not RESPONSE_VALIDATOR.is_valid(result):
+                raise failure("INTERNAL_ERROR")
+            return result, usage if measured else None, proposal_summary(proposal, projected["extracted_data"])
 
     if monotonic() - started > deadline_seconds:
-        raise CompletionFailure("DEADLINE_EXCEEDED")
-    raise CompletionFailure("INVALID_PROVIDER_RESPONSE")
+        raise failure("DEADLINE_EXCEEDED")
+    raise failure("INVALID_PROVIDER_RESPONSE")
 
 
 def _valid_response(response):
     if not RESPONSE_VALIDATOR.is_valid(response):
         return False
-
     data = response["data"]
     budget = data["extracted_data"]["presupuesto"]
     if data["next_question_key"] is not None and data["next_question_key"] not in data["missing_fields"]:

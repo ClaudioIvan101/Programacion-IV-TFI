@@ -37,7 +37,7 @@ export function createPostgresConversationTurnRepository(pool) {
       return { ...conversation, messages };
     },
 
-    async saveTurn({ conversationId, version, leadContent, assistantContent, context, turnAt, turnResult }) {
+    async saveTurn({ conversationId, version, leadContent, assistantContent, context, turnAt, turnResult, usageId }) {
       // La respuesta del asistente se registra un milisegundo después del
       // mensaje del lead. `created_at` usa la hora de inicio de la transacción,
       // así que sin separarlas el orden del historial quedaría ambiguo.
@@ -67,6 +67,14 @@ export function createPostgresConversationTurnRepository(pool) {
           [conversationId, assistantContent, assistantAt, JSON.stringify(turnResult)],
         );
 
+        if (usageId) {
+          const { rowCount } = await client.query(
+            `UPDATE ai_turn_usage SET assistant_message_id = $2
+             WHERE id = $1 AND conversation_id = $3 AND assistant_message_id IS NULL`,
+            [usageId, assistantMessage.id, conversationId],
+          );
+          if (rowCount !== 1) throw new Error('La reserva de IA no corresponde al turno.');
+        }
         return {
           leadMessage,
           assistantMessage,

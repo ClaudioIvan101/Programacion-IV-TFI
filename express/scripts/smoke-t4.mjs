@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtemp, readFile, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -65,6 +66,82 @@ function listenPort(child) {
 const loadFixture = async (path) =>
   JSON.parse(await readFile(new URL(`../../contracts/${path}`, import.meta.url), 'utf8'));
 
+async function verifyCorrelatedTurn(aiGateway, readDjangoLogs, expectedStatus) {
+  const [{ createApp }, { makeRunConversationTurn }] = await Promise.all([
+    import('../src/app.js'),
+    import('../src/domain/ai/runConversationTurn.js'),
+  ]);
+  const expressLogs = [];
+  const runConversationTurn = makeRunConversationTurn({
+    aiGateway,
+    conversationTurnRepository: {
+      loadTurn: async () => ({ version: '1', context: null, messages: [] }),
+      saveTurn: async () => ({}),
+    },
+  });
+  const server = createApp({
+    authenticate: async () => ({ id: randomUUID(), role: 'administrador', status: 'active' }),
+    leads: { runConversationTurn },
+    writeRequestLog: (line) => expressLogs.push(JSON.parse(line)),
+  }).listen(0, '127.0.0.1');
+
+  try {
+    await once(server, 'listening');
+    const suppliedId = randomUUID();
+    const url = new URL('/conversations/' + randomUUID() + '/turn', 'http://127.0.0.1:' + server.address().port);
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Request-Id': expectedStatus === 200 ? suppliedId : 'untrusted-id-marker',
+      },
+      body: JSON.stringify({ content: 'synthetic-message-marker' }),
+      signal: AbortSignal.timeout(5000),
+    });
+    requireCondition(response.status === expectedStatus, 'El estado del turno correlacionado fue inesperado.');
+    const id = response.headers.get('x-request-id');
+    const body = await response.json();
+    if (expectedStatus === 200) {
+      requireCondition(id === suppliedId && typeof body.assistantMessage === 'string' && !body.humanReviewRequired,
+        'El turno exitoso no conservó su identificador o no usó la respuesta del gateway.');
+    } else {
+      requireCondition(id !== 'untrusted-id-marker' && body.error?.request_id === id,
+        'El turno fallido no devolvió el identificador generado por Express.');
+    }
+
+    const logsFor = (logs) => logs.filter((entry) => entry.correlationId === id);
+    const expiresAt = Date.now() + 2000;
+    let djangoRecords;
+    do {
+      djangoRecords = [];
+      for (const line of readDjangoLogs().split(/\r?\n/).slice(0, -1)) {
+        if (line.startsWith('{')) djangoRecords.push(JSON.parse(line));
+      }
+      djangoRecords = logsFor(djangoRecords);
+      if (djangoRecords.some((entry) => entry.event === 'http.request')) break;
+      await delay(20);
+    } while (Date.now() < expiresAt);
+
+    const expressRecords = logsFor(expressLogs);
+    requireCondition(expressRecords.some((entry) => entry.service === 'express' && entry.event === 'http.request' && entry.status === expectedStatus),
+      'El turno no aparece con su ID en el log de Express.');
+    requireCondition(djangoRecords.some((entry) => entry.service === 'django' && entry.event === 'http.request' && entry.status === (expectedStatus === 200 ? 200 : 401)),
+      'Django no usó el mismo identificador en su log.');
+    if (expectedStatus !== 200) {
+      requireCondition(expressRecords.some((entry) => entry.event === 'http.error' && entry.code === 'BAD_GATEWAY') &&
+        djangoRecords.some((entry) => entry.event === 'http.error' && entry.code === 'UNAUTHENTICATED'),
+        'El mismo ID debe permitir encontrar los errores de ambos servicios.');
+    }
+    requireCondition(!/synthetic-message-marker|untrusted-id-marker/.test(JSON.stringify(expressLogs) + readDjangoLogs()),
+      'Los logs reflejaron datos de entrada que debían omitirse.');
+  } finally {
+    await new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
+  }
+}
+
 async function verify() {
   const executable = pythonExecutable();
 
@@ -81,7 +158,18 @@ async function verify() {
   const schemas = Object.fromEntries(await Promise.all(Object.entries(schemaNames).map(async ([key, name]) =>
     [key, await loadFixture(`schemas/${name}.schema.json`)])));
   const request = await loadFixture('examples/valid/request-partial.json');
-  const expected = await loadFixture('examples/valid/response-follow-up.json');
+  const expected = {
+    data: {
+      assistant_message: '¿Tu presupuesto está en pesos argentinos o en dólares?',
+      extracted_data: { contacto: null, necesidades: null, presupuesto: null, urgencia: null },
+      summary: 'Los datos declarados quedan sujetos a revisión comercial.',
+      next_question_key: 'presupuesto',
+      missing_fields: ['necesidades', 'presupuesto', 'urgencia', 'contacto'],
+    },
+    usage: { input_tokens: 0, output_tokens: 0 },
+    model: 'contract-example-not-a-provider',
+    latency_ms: 0,
+  };
 
   // La clave privada es efímera y queda solo en Node. Django recibe un archivo PEM público.
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -100,6 +188,8 @@ async function verify() {
       },
     });
     closed = new Promise((resolve) => child.once('close', resolve));
+    let djangoOutput = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk) => { djangoOutput += chunk; });
     const port = await listenPort(child);
     requireCondition(port > 0 && port <= 65535, 'Django anunció un puerto inválido.');
     const baseUrl = `http://127.0.0.1:${port}`;
@@ -123,9 +213,9 @@ async function verify() {
 
     const client = createAiGatewayClient({ baseUrl, getServiceToken, schemas, httpAuthorization: { origin: baseUrl, environment: 'test' } });
     const response = await client.structuredCompletion(request, metadata());
-    // Django mide latencia en ejecución; el resto debe coincidir con el ejemplo.
+    // Django mide latencia en ejecución; el resto debe coincidir con la respuesta aprobada.
     requireCondition(isDeepStrictEqual({ ...response, latency_ms: expected.latency_ms }, expected),
-      'La respuesta autorizada no coincidió con el ejemplo parcial T4.');
+      'La respuesta autorizada no coincidió con la respuesta segura esperada de T4.');
 
     // Error real de autenticación: Django rechaza un token firmado con otra
     // clave y el cliente lo clasifica como HTTP 401, sin filtrar detalles.
@@ -155,6 +245,9 @@ async function verify() {
     );
     requireCondition(credentialsError?.code === 'CREDENTIALS',
       'El cliente no clasificó el fallo del emisor como CREDENTIALS.');
+
+    await verifyCorrelatedTurn(client, () => djangoOutput, 200);
+    await verifyCorrelatedTurn(foreignClient, () => djangoOutput, 502);
   } finally {
     try {
       if (child) {
@@ -176,6 +269,7 @@ async function verify() {
 try {
   await verify();
   console.log('T4 por HTTP real: Django respondió 401 sin token, 200 con un JWT de Express y 401 con una clave ajena.');
+  console.log('Correlación T4: los turnos exitoso y fallido se encontraron con su ID en Express y Django.');
 } catch (error) {
   const explanation = error instanceof SmokeFailure ? error.message
     : error?.code === 'ENOSPC' ? 'No hay espacio para preparar la clave pública temporal.'
