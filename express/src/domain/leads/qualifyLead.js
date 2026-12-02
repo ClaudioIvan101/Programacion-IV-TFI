@@ -267,9 +267,9 @@ export function makeQualificationUseCases({ qualificationRepository, extractHist
       assertValidRuleSetVersion(version);
       return qualificationRepository.activateRuleSet?.(version) ?? null;
     },
-    qualifyLead: async (leadId, ruleSetVersion) => {
+    qualifyLead: async (leadId, ruleSetVersion, options) => {
       assertValidRuleSetVersion(ruleSetVersion);
-      return qualificationRepository.recordQualification(leadId, ruleSetVersion, scoreLead);
+      return qualificationRepository.recordQualification(leadId, ruleSetVersion, scoreLead, null, options);
     },
     requalifyLeads: async (ruleSetVersion, getOperationId) => {
       assertValidRuleSetVersion(ruleSetVersion);

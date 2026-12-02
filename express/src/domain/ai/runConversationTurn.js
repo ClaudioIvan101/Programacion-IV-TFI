@@ -26,15 +26,6 @@ export class ConversationTurnError extends Error {
   }
 }
 
-// Contexto T4 sin datos: es válido contra `lead-data.schema.json` porque las
-// cuatro claves están presentes y sus valores son nulos.
-const EMPTY_CONTEXT = Object.freeze({
-  contacto: null,
-  necesidades: null,
-  presupuesto: null,
-  urgencia: null,
-});
-
 export function contextFromLead({
   name = null,
   email = null,

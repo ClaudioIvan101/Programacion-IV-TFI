@@ -65,7 +65,15 @@ export function createMemoryLeadRepositories(state) {
       const row = { id: registrationId ?? randomUUID(), ...values, customChecks: {}, status: 'nuevo', createdAt: new Date() };
       leads.set(row.id, row); return clone(row);
     },
-    async listLeads(actor) { return clone([...leads.values()].filter((item) => canRead(item.id, actor)).sort(ascending)); },
+    async listLeads(actor, { includeLatestQualification = false } = {}) {
+      const visible = [...leads.values()].filter((item) => canRead(item.id, actor)).sort(ascending);
+      if (!includeLatestQualification) return clone(visible);
+      return clone(visible.map((lead) => {
+        const latest = byLead(lead.id)[0];
+        const latestQualification = latest ? { decision: latest.decision, score: latest.score, ruleSetVersion: latest.ruleSetVersion } : null;
+        return { ...lead, latestQualification };
+      }));
+    },
     async getLead(id, actor) { return canRead(id, actor) ? clone(leads.get(id)) : null; },
     async createConversation(leadId) {
       leadId = uuid(leadId);

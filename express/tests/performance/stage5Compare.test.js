@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compareThreeScenarios, renderMeasurementsMarkdown, runComparison } from '../../scripts/performance/stage5-compare.js';
@@ -93,6 +93,30 @@ test('CLI de etapa 5 rechaza credenciales faltantes y corridas inexistentes sin 
     );
   } finally {
     rmSync(emptyMeasurements, { recursive: true, force: true });
+  }
+});
+
+test('render guarda Markdown y JSON juntos en un directorio de comparación nuevo', async () => {
+  const measurementsDir = mkdtempSync(join(tmpdir(), 'block7-render-measurements-'));
+  try {
+    for (const [prefix, flag] of [['baseline', 'stage2Measured'], ['naive', 'stage3Measured'], ['queued', 'stage4Measured']]) {
+      const dir = join(measurementsDir, prefix + '-fixture');
+      mkdirSync(dir);
+      writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ [flag]: true, runs: [{ repetition: 1 }] }));
+      const report = fakeReport({
+        repetition: 1, chatP50: 112, chatP95: 128, chatP99: 140, eventLoopP95: 2, apiCpuMs: 250, apiRssMiB: 90,
+        ...(prefix !== 'baseline' && { batchMs: 5500, leadsPerSecond: 363.6 }),
+      });
+      writeFileSync(join(dir, 'run-1.json'), JSON.stringify(report));
+    }
+
+    const result = await runComparison({ mode: 'render', measurementsDir });
+    const outDir = readdirSync(measurementsDir).find(name => name.startsWith('compare-'));
+    assert.ok(outDir);
+    assert.deepEqual(JSON.parse(readFileSync(join(measurementsDir, outDir, 'comparison.json'), 'utf8')), result.comparison);
+    assert.match(readFileSync(join(measurementsDir, outDir, 'comparison.md'), 'utf8'), /abc1234/);
+  } finally {
+    rmSync(measurementsDir, { recursive: true, force: true });
   }
 });
 

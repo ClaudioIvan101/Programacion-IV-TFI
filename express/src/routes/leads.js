@@ -6,6 +6,7 @@ import { ConversationTurnError } from '../domain/ai/runConversationTurn.js';
 import { requireUserRole } from '../middlewares/requireUserRole.js';
 
 const id = z.string().uuid();
+const listQuery = z.strictObject({ include: z.literal('latestQualification').optional() });
 // Evitamos que la codificación UTF-8 reemplace caracteres inválidos o envíe un carácter nulo a PostgreSQL.
 const validPostgresText = (value) => value.isWellFormed() && !value.includes('\0');
 const text = (max) => z.string().trim().min(1).max(max).refine(validPostgresText);
@@ -121,11 +122,13 @@ export function createLeadRouter(leads) {
   }, leadBody));
 
   // Lista todos los leads registrados.
-  router.get('/leads', read, validate(async (req, res) => {
+  router.get('/leads', read, async (req, res) => {
+    const query = listQuery.safeParse(req.query);
+    if (!query.success) throw new HttpError(400, 'Datos inválidos.');
     const actor = res.locals.actor;
     if (actor.role === 'vendedor' && !leads.canAccessLead) throw new HttpError(403, 'Acceso denegado.');
-    return res.json(await leads.listLeads(actor));
-  }));
+    return res.json(await leads.listLeads(actor, { includeLatestQualification: Boolean(query.data.include) }));
+  });
   // Consultamos un lead especifico por su id.
   router.get('/leads/:leadId', read, resource('lead'), validate(async (req, res) => {
     const lead = await leads.getLead(req.params.leadId, res.locals.actor);

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { inTransaction } from './transaction.js';
 import { createPostgresRequalificationQueueRepository } from './requalificationQueueRepository.js';
 
@@ -11,6 +13,9 @@ export function createPostgresQualificationRepository(pool) {
   const queueRepository = createPostgresRequalificationQueueRepository(pool);
   async function applyLeadUpdate(client, leadId, current, merge) {
     const next = merge(current);
+    if (Object.entries(next).every(([key, value]) => isDeepStrictEqual(value, current[key]))) {
+      return { id: leadId.toLowerCase(), ...current };
+    }
     // Si el monto no cambió, se conserva el NUMERIC original sin reescribir su aproximación en JS.
     const newBudgetAmount = Object.is(next.budgetAmount, current.budgetAmount) ? null : next.budgetAmount;
     const { rows: [updated] } = await client.query(
@@ -134,14 +139,32 @@ export function createPostgresQualificationRepository(pool) {
       return lead ?? null;
     },
 
-    async recordQualification(leadId, ruleSetVersion, evaluate, operationId = null) {
+    async recordQualification(leadId, ruleSetVersion, evaluate, operationId = null, { reuseUnchanged = false } = {}) {
       return inTransaction(pool, async (client) => {
         // El mismo lead queda protegido contra un cambio de datos hasta guardar la calificación.
         const { rows: [lead] } = await client.query(
-          `SELECT ${qualificationFacts}, l.xmin::text AS version FROM leads l WHERE l.id = $1 FOR SHARE OF l`,
+          `SELECT ${qualificationFacts}, l.xmin::text AS version FROM leads l WHERE l.id = $1
+           FOR ${reuseUnchanged ? 'UPDATE' : 'SHARE'} OF l`,
           [leadId],
         );
         if (!lead) return null;
+
+        let automaticFactsHash = null;
+        if (reuseUnchanged) {
+          const { version: _version, email, phone, ...facts } = lead;
+          // La regla de completitud usa solo la presencia de contacto.
+          const hasContact = Boolean(email?.trim() || phone?.trim());
+          automaticFactsHash = createHash('sha256').update(JSON.stringify({ ...facts, hasContact })).digest('hex');
+          const { rows: [latest] } = await client.query(
+            `SELECT ${qualificationColumns}, q.automatic_facts_hash AS "automaticFactsHash"
+             FROM lead_qualifications q WHERE q.lead_id = $1 ORDER BY q.created_at DESC, q.id DESC LIMIT 1`,
+            [leadId],
+          );
+          if (latest?.ruleSetVersion === ruleSetVersion && latest.automaticFactsHash === automaticFactsHash) {
+            const { automaticFactsHash: _hash, ...record } = latest;
+            return record;
+          }
+        }
 
         const { rows: [ruleSet] } = await client.query(
           'SELECT threshold, discard_threshold AS "discardThreshold", rules FROM lead_scoring_rule_sets WHERE version = $1',
@@ -151,10 +174,10 @@ export function createPostgresQualificationRepository(pool) {
 
         const { decision, score, breakdown } = evaluate(lead, ruleSet);
         const { rows: [record] } = await client.query(
-          `INSERT INTO lead_qualifications AS q (lead_id, rule_set_version, decision, score, breakdown, operation_id)
-           VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+          `INSERT INTO lead_qualifications AS q (lead_id, rule_set_version, decision, score, breakdown, operation_id, automatic_facts_hash)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
            ON CONFLICT (operation_id) WHERE operation_id IS NOT NULL DO NOTHING RETURNING ${qualificationColumns}`,
-          [leadId, ruleSetVersion, decision, score, JSON.stringify(breakdown), operationId],
+          [leadId, ruleSetVersion, decision, score, JSON.stringify(breakdown), operationId, automaticFactsHash],
         );
         return record ?? (await client.query(`SELECT ${qualificationColumns} FROM lead_qualifications q WHERE operation_id = $1`, [operationId])).rows[0];
       });

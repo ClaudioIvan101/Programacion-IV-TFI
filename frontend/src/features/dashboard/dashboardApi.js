@@ -44,6 +44,7 @@ export function dashboardApi(token, onUnauthorized, fetcher = fetch) {
     resolveReview: (id, response) => request('/reviews/' + encodeURIComponent(id) + '/resolve', { body: { response } }),
     conversions: ({ from, to, campaignId }, signal) => request('/metrics/conversions?' + new URLSearchParams({ from, to, ...(campaignId && { campaignId }) }), { signal }),
     listLeads: (signal) => request('/leads', { signal }),
+    listLeadsWithQualification: (signal) => request('/leads?include=latestQualification', { signal }),
     async createLead(body, registrationId = crypto.randomUUID()) {
       const options = { body, registrationId };
       try {
@@ -53,7 +54,6 @@ export function dashboardApi(token, onUnauthorized, fetcher = fetch) {
         return request('/leads', options);
       }
     },
-    listQualifications: (id, signal) => request(leadPath(id) + '/qualifications', { signal }),
     listConversations: (id, signal) => request(leadPath(id) + '/conversations', { signal }),
     createConversation: (id, signal) => request(leadPath(id) + '/conversations', { body: {}, signal }),
     listMessages: (id, signal) => request(conversationPath(id) + '/messages', { signal }),
@@ -73,26 +73,22 @@ export function dashboardApi(token, onUnauthorized, fetcher = fetch) {
         return request(path, options);
       }
     },
-    createForm: (name, signal) => request('/forms', { body: { name: name.trim() }, signal }),
   };
 }
 
 export async function loadLeadOverview(api, signal) {
-  const leads = await api.listLeads(signal);
-  const rows = [];
-  for (let start = 0; start < leads.length; start += 6) {
-    signal?.throwIfAborted();
-    rows.push(...await Promise.all(leads.slice(start, start + 6).map(async (lead) => {
-      try {
-        const history = await api.listQualifications(lead.id, signal);
-        const latest = history[0];
-        return { ...lead, decision: latest?.decision ?? 'pending', score: latest?.score ?? null,
-          ruleSetVersion: latest?.ruleSetVersion ?? null };
-      } catch (error) {
-        if (error.status === 401 || error.name === 'AbortError') throw error;
-        return { ...lead, decision: null };
-      }
-    })));
+  let rows;
+  try {
+    const leads = await api.listLeadsWithQualification(signal);
+    rows = leads.map(({ latestQualification, ...lead }) => ({
+      ...lead,
+      decision: latestQualification?.decision ?? 'pending',
+      score: latestQualification?.score ?? null,
+      ruleSetVersion: latestQualification?.ruleSetVersion ?? null,
+    }));
+  } catch (error) {
+    if (error.status === 401 || error.status === 403 || error.name === 'AbortError' || signal?.aborted) throw error;
+    rows = (await api.listLeads(signal)).map((lead) => ({ ...lead, decision: null }));
   }
   const complete = rows.every((lead) => ['qualified', 'review', 'pending', 'not_qualified'].includes(lead.decision));
   return {

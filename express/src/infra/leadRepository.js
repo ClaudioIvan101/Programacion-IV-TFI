@@ -71,9 +71,14 @@ export function createPostgresLeadRepository(db) {
       }
     },
     // 2. Lista todos los leads en orden de creación.
-    async listLeads(actor) {
+    async listLeads(actor, { includeLatestQualification = false } = {}) {
       const sellerId = actor?.role === 'vendedor' ? actor.id : null;
-      return (await db.query(`SELECT ${leadColumns} FROM leads
+      const latestQualification = includeLatestQualification ? `, (SELECT row_to_json(latest) FROM (
+        SELECT q.decision, q.score, q.rule_set_version AS "ruleSetVersion"
+        FROM lead_qualifications q WHERE q.lead_id = leads.id
+        ORDER BY q.created_at DESC, q.id DESC LIMIT 1
+      ) latest) AS "latestQualification"` : '';
+      return (await db.query(`SELECT ${leadColumns}${latestQualification} FROM leads
         WHERE ${sellerId ? 'EXISTS (SELECT 1 FROM lead_assignments a WHERE a.lead_id = leads.id AND a.seller_id = $1 AND a.superseded_at IS NULL)' : '$1::uuid IS NULL'}
         ORDER BY created_at, id`, [sellerId])).rows;
     },
