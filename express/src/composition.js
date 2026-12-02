@@ -63,7 +63,7 @@ const conversationTurnRepository = createPostgresConversationTurnRepository(db, 
       budgetAmount: context.presupuesto?.monto, budgetCurrency: context.presupuesto?.moneda,
     } });
     const active = await qualificationRepository.getActiveRuleSet();
-    if (active) await qualification.qualifyLead(leadId, active.version);
+    if (active) await qualification.qualifyLead(leadId, active.version, { reuseUnchanged: true });
   },
 });
 const idempotencyStore = createPostgresIdempotencyStore(db);

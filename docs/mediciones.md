@@ -9,6 +9,8 @@
   node scripts/performance/stage5-compare.js --run
   ```
 
+Cada ejecución genera `comparison.json` y `comparison.md` en un subdirectorio `compare-*` de [mediciones](measurements/).
+
 ## Comparación principal (chat y API, mediana de 3 repeticiones)
 
 | Versión | Latencia chat p50 / p95 / p99 (ms) | Solicitudes/s | Event loop API p99 / máx (ms) | Memoria RSS pico (MiB) |
@@ -109,7 +111,7 @@ Las seis corridas cerraron con 2.000 calificaciones persistidas y 36 pares de me
 
 La mediana mejoró de **13,70 a 22,84 leads/s (1,67×)** y el p95 mediano pasó de **509,00 a 502,40 ms (−1,3 %)**. Ambos objetivos se cumplieron en la comparación de medianas. La latencia varió entre repeticiones. La primera corrida con cola superó el p95 de la primera ingenua (502,40 frente a 155,55 ms) y el p99 máximo observado subió a 1.063,64 ms. Las cifras describen una máquina compartida con carga de fondo variable y un proveedor determinista, por lo que no acreditan una mejora estable de la latencia de cola.
 
-Los manifiestos, informes y resúmenes k6 están disponibles para la [versión ingenua](measurements/naive-1796247023592-66f83283-b760-41c7-b5de-ac3763c1ab09/manifest.json) y para la [versión con cola](measurements/queued-1796247497807-e1d600b2-0a30-468e-b8ea-af94623229ac/manifest.json). Los JSONL crudos se conservaron localmente.
+Los manifiestos y los informes con los resúmenes k6 en el campo `external` están disponibles para la [versión ingenua](measurements/naive-1796247023592-66f83283-b760-41c7-b5de-ac3763c1ab09/manifest.json) y para la [versión con cola](measurements/queued-1796247497807-e1d600b2-0a30-468e-b8ea-af94623229ac/manifest.json). Los JSONL crudos se conservaron localmente.
 
 ## Condición de carrera principal (turnos concurrentes sostenidos >= 30 s)
 

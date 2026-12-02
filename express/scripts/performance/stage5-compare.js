@@ -324,7 +324,7 @@ ${outcomesTable}
 
 - **Chat y hechos:** cada corrida validó exactamente \`36\` pares mensaje lead/asistente (\`1\` smoke + \`5\` warmup + \`30\` medidos) y persistencia íntegra de los \`2.000\` hechos sintéticos en PostgreSQL (\`0\` pérdida de contexto ni corrupción).
 - **Calificación masiva y sin duplicados:** \`2.000/2.000\` leads recalificados contra la regla \`v1\` sin duplicados por \`operation_id\` (\`0\` discrepancias respecto de la expectativa de Etapa 1). En carrera principal: \`23/23\` pares ganadores persistidos por corrida (\`69\` total \`200 OK\`, \`33\` \`409 Conflict\`).
-- **Autorización y recuperación ante fallos:** las corridas operaron autenticadas con JWT de \`administrador\`; los controles de roles (\`401/403\`) y recuperación de fallos transitorios (\`250/1.000 ms\`, máx. \`3\` intentos, recuperación de lease vencido) se verifican además en [stage4QueueWorker.test.js](../express/tests/performance/stage4QueueWorker.test.js).
+- **Autorización y recuperación ante fallos:** las corridas operaron autenticadas con JWT de \`administrador\`; los controles de roles (\`401/403\`) y recuperación de fallos transitorios (\`250/1.000 ms\`, máx. \`3\` intentos, recuperación de lease vencido) se verifican además en [stage4QueueWorker.test.js](../../../express/tests/performance/stage4QueueWorker.test.js).
 
 ## Detalle por repetición y variabilidad
 
@@ -336,7 +336,7 @@ ${raceSection}
 
 - Hardware local de desarrollo ejecutando API, worker, PostgreSQL en Docker y generador \`k6\` en la misma máquina; esto explica el costo en round-trips TCP entre procesos y contenedor y la ausencia de degradación severa de CPU en la variante ingenua (limitada por I/O SQL).
 - El proveedor de IA usa el adaptador controlado de \`100 ms\` para evitar costos monetarios y variabilidad externa de red.
-- Decisión de arquitectura documentada en [ADR-007](adr/ADR-007-cola-recalificacion.md) y [ADR-004](adr/ADR-004-concurrencia-turnos.md).
+- Decisión de arquitectura documentada en [ADR-007](../../adr/ADR-007-cola-recalificacion.md) y [ADR-004](../../adr/ADR-004-concurrencia-turnos.md).
 
 ## Conclusiones
 
@@ -403,7 +403,7 @@ export async function runComparison({ env = process.env, mode = 'check', measure
     commit: firstRun.commit ?? 'HEAD',
     environment: firstRun.environment ?? {},
   });
-  await writeFile(join(rootDir, 'docs', 'mediciones.md'), markdown);
+  await writeFile(join(outDir, 'comparison.md'), markdown);
   return { compared: true, outDir: `docs/measurements/compare-${runId}`, comparison };
 }
 

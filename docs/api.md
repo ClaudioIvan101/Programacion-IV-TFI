@@ -37,7 +37,7 @@ Las rutas de este documento son las de Express. El frontend agrega `/api` en el 
 
 | Método y ruta | Acceso | Entrada y respuesta | Errores propios |
 | --- | --- | --- | --- |
-| `GET /leads` | A, S, V propio | `200`, leads visibles | `400` |
+| `GET /leads` | A, S, V propio | `200`, leads visibles. Con `?include=latestQualification` agrega la última decisión, puntaje y versión de reglas, o `null` si falta calificar. | `400` |
 | `GET /leads/:leadId` | A, S, V propio | `200`, lead visible | `400`, `404` |
 | `POST /leads` | A | Nombre, email o teléfono válido, origen y datos comerciales opcionales. `201`, lead | `400`, `409` clave de registro, `415` |
 | `GET /leads/:leadId/conversations` | A, S, V propio | `200`, conversaciones del lead | `400`, `404` |

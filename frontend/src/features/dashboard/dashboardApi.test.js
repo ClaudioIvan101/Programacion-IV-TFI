@@ -10,18 +10,18 @@ test('lead label works for leads without a name', () => {
 });
 
 test('uses latest persisted decision and leaves missing history pending', async () => {
-  const leads = ['a', 'b', 'c', 'd'].map((id) => ({ id, status: 'new' }));
-  const history = {
-    a: [{ decision: 'qualified', score: 35, ruleSetVersion: 2 }, { decision: 'pending' }],
-    b: [],
-    c: [{ decision: 'not_qualified' }],
-    d: [{ decision: 'pending' }],
-  };
-  const overview = await loadLeadOverview({
-    listLeads: async () => leads,
-    listQualifications: async (id) => history[id],
+  const leads = Array.from({ length: 2000 }, (_, index) => ({ id: String(index), latestQualification: null }));
+  leads[0].latestQualification = { decision: 'qualified', score: 35, ruleSetVersion: 2 };
+  leads[2].latestQualification = { decision: 'not_qualified' };
+  leads[3].latestQualification = { decision: 'pending' };
+  const paths = [];
+  const api = dashboardApi('test-token', () => {}, async (path) => {
+    paths.push(path);
+    return Response.json(leads);
   });
-  assert.deepEqual(overview.counts, { total: 4, qualified: 1, pending: 2 });
+  const overview = await loadLeadOverview(api);
+  assert.deepEqual(paths, ['/api/leads?include=latestQualification']);
+  assert.deepEqual(overview.counts, { total: 2000, qualified: 1, pending: 1998 });
   assert.equal(overview.leads[0].score, 35);
   assert.equal(overview.leads[0].ruleSetVersion, 2);
 });
@@ -29,7 +29,7 @@ test('uses latest persisted decision and leaves missing history pending', async 
 test('keeps total but does not invent counts when history cannot be read', async () => {
   const overview = await loadLeadOverview({
     listLeads: async () => [{ id: 'a' }],
-    listQualifications: async () => { throw new Error('unavailable'); },
+    listLeadsWithQualification: async () => { throw new Error('unavailable'); },
   });
   assert.equal(overview.leads[0].decision, null);
   assert.deepEqual(overview.counts, { total: 1, qualified: null, pending: null });
@@ -47,7 +47,6 @@ test('registers leads and returns the original chat turn response', async () => 
   const lead = { name: 'Ana', budgetAmount: 0, budgetCurrency: null, channel: 'form', formId: 'form-id' };
   await api.createLead(lead, registrationId);
   assert.deepEqual(await api.sendMessage('conversation-id', 'Hola'), turn);
-  await api.createForm(' Alquileres ');
   const turnKey = requests[2][4];
   assert.match(turnKey, /^[0-9a-f-]{36}$/);
   assert.notEqual(turnKey, registrationId);
@@ -55,7 +54,6 @@ test('registers leads and returns the original chat turn response', async () => 
     ['/api/leads', 'POST', 'Bearer demo-token', lead, registrationId],
     ['/api/leads', 'POST', 'Bearer demo-token', lead, registrationId],
     ['/api/conversations/conversation-id/turn', 'POST', 'Bearer demo-token', { content: 'Hola' }, turnKey],
-    ['/api/forms', 'POST', 'Bearer demo-token', { name: 'Alquileres' }, undefined],
   ]);
 });
 

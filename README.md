@@ -20,7 +20,7 @@ npm run setup
 npm test
 ```
 
-`setup` genera la configuración y las claves locales ignoradas por Git, aplica migraciones 001–015, carga datos ficticios en una base descartable y levanta el worker. Si ya existe `.env`, conserva los valores configurados. El seed conserva las cuentas y campañas existentes. La base de demo debe empezar por `test_` o terminar en `_test`.
+`setup` genera la configuración y las claves locales ignoradas por Git, aplica migraciones 001–016, carga datos ficticios en una base descartable y levanta el worker. Si ya existe `.env`, conserva los valores configurados. El seed conserva las cuentas y campañas existentes. La base de demo debe empezar por `test_` o terminar en `_test`.
 
 | Servicio | Acceso |
 | --- | --- |
@@ -102,7 +102,7 @@ npm audit --prefix frontend
 | Síntoma | Qué revisar |
 | --- | --- |
 | Docker no conecta | Abrí Docker Desktop y verificá `docker compose version` y `docker info`. |
-| `/health` responde 200 y `/ready` responde 503 | Revisá que el setup haya aplicado las migraciones 001–015 y que PostgreSQL esté sano. |
+| `/health` responde 200 y `/ready` responde 503 | Revisá que el setup haya aplicado las migraciones 001–016 y que PostgreSQL esté sano. |
 | Puerto 8025 ocupado | Cambiá `LEADQUAL_MAILPIT_PORT` en `.env`. Para los puertos 3000 y 8080, detené el servicio local que ya los usa antes de iniciar otro proyecto. |
 | Red de proxy superpuesta | Elegí un segmento Docker libre y cambiá juntos `LEADQUAL_PROXY_SUBNET`, `LEADQUAL_PROXY_IP` y `LEADQUAL_CORE_PROXY_IP`. |
 | Servicio T4 no listo | Validá el overlay con `node scripts/compose-t4.mjs --profile worker config --quiet`. Revisá con `node scripts/compose-t4.mjs --profile worker ps`. |

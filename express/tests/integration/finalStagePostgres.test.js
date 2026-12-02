@@ -7,6 +7,10 @@ import { createApp } from '../../src/app.js';
 import { parseAiLimits } from '../../src/config/aiLimits.js';
 import { createPostgresAiTurnUsageRepository } from '../../src/infra/aiTurnUsageRepository.js';
 import { makeRunConversationTurn } from '../../src/domain/ai/runConversationTurn.js';
+import { makeApplyQualificationData } from '../../src/domain/leads/applyQualificationData.js';
+import { makeQualificationUseCases } from '../../src/domain/leads/qualifyLead.js';
+import { createPostgresPool } from '../../src/infra/postgres.js';
+import { createPostgresQualificationRepository } from '../../src/infra/qualificationRepository.js';
 import { makeAssignmentUseCases } from '../../src/domain/assignments/assignmentUseCases.js';
 import { createPostgresAssignmentRepository } from '../../src/infra/assignmentRepository.js';
 import { createPostgresConversationTurnRepository } from '../../src/infra/conversationTurnRepository.js';
@@ -120,6 +124,8 @@ test('etapa 2: captación pública, aislamiento, revisión, reasignación y conv
   const { version } = await useCases.qualification.publishRuleSet({
     threshold: 1, status: 'draft', rules: [{ type: 'hasNeeds', points: 2 }],
   });
+  await pool.query("INSERT INTO lead_qualifications (lead_id, rule_set_version, decision, breakdown, created_at) VALUES ($1, $2, 'pending', '[]', now() - interval '1 day')",
+    [review.leadId, version]);
   await pool.query("INSERT INTO lead_qualifications (lead_id, rule_set_version, decision, score, breakdown) VALUES ($1, $2, 'qualified', 2, '[]')",
     [review.leadId, version]);
   const assigned = await request('/assignments', { token: manager.id, body: { leadId: review.leadId, sellerId: seller.id } });
@@ -135,6 +141,18 @@ test('etapa 2: captación pública, aislamiento, revisión, reasignación y conv
   assert.deepEqual(calls.map(message => message.sellerId), [seller.id, replacement.id]);
   assert.equal((await request('/leads/' + review.leadId, { token: seller.id })).status, 404);
   assert.equal((await request('/leads/' + review.leadId, { token: replacement.id })).status, 200);
+  const overviewPath = '/leads?include=latestQualification';
+  assert.deepEqual(await (await request(overviewPath, { token: seller.id })).json(), []);
+  const [visibleLead] = await (await request(overviewPath, { token: replacement.id })).json();
+  assert.equal(visibleLead.id, review.leadId);
+  assert.deepEqual(visibleLead.latestQualification, { decision: 'qualified', score: 2, ruleSetVersion: version });
+  const managerOverview = await (await request(overviewPath, { token: manager.id })).json();
+  const { rows: [otherLead] } = await pool.query('SELECT lead_id FROM conversations WHERE id = $1', [second.id]);
+  assert.equal(managerOverview.find(row => row.id === otherLead.lead_id).latestQualification, null);
+  const [plainLead] = await (await request('/leads', { token: replacement.id })).json();
+  assert.equal('latestQualification' in plainLead, false);
+  assert.equal((await request(overviewPath + '&include=latestQualification', { token: manager.id })).status, 400);
+  assert.equal((await request(overviewPath + '&page=1', { token: manager.id })).status, 400);
   assert.equal((await request('/assignments/' + next.id + '/first-contact', { token: replacement.id, body: {} })).status, 200);
   const history = (await (await request('/assignments', { token: manager.id })).json()).assignments.filter(row => row.leadId === review.leadId);
   assert.equal(history.length, 2);
@@ -148,4 +166,42 @@ test('etapa 2: captación pública, aislamiento, revisión, reasignación y conv
   assert.equal(row.conversion.assigned, 0.5);
   await pool.query("UPDATE conversations SET public_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1", [first.id]);
   assert.equal((await request(firstPath + '/messages', { token: first.token })).status, 404);
+});
+
+test('la calificación automática en PostgreSQL evita escrituras idénticas y conserva cambios de datos o reglas', async t => {
+  const pool = createPostgresPool();
+  t.after(() => pool.end());
+  const qualificationRepository = createPostgresQualificationRepository(pool);
+  const { publishRuleSet, qualifyLead } = makeQualificationUseCases({ qualificationRepository });
+  const applyQualificationData = makeApplyQualificationData({ qualificationRepository });
+  const rule = { threshold: 1, status: 'draft', rules: [{ type: 'hasNeeds', points: 2 }] };
+  const ruleV1 = await publishRuleSet(rule);
+  const ruleV2 = await publishRuleSet(rule);
+  const { rows: [lead] } = await pool.query("INSERT INTO leads (name, email) VALUES ('Evaluación', 'cierre@example.invalid') RETURNING id");
+  const leadVersion = async () => (await pool.query('SELECT xmin::text AS version FROM leads WHERE id = $1', [lead.id])).rows[0].version;
+  const update = needs => applyQualificationData({ leadId: lead.id, data: { needs } });
+  const automatic = version => qualifyLead(lead.id, version, { reuseUnchanged: true });
+
+  await update('Alquiler');
+  const before = await leadVersion();
+  const [first, second] = await Promise.all([automatic(ruleV1.version), automatic(ruleV1.version)]);
+  assert.deepEqual(second, first);
+  assert.equal('automaticFactsHash' in first, false);
+  await update('Alquiler');
+  assert.equal(await leadVersion(), before);
+  assert.deepEqual(await automatic(ruleV1.version), first);
+
+  await update('Compra');
+  assert.notEqual(await leadVersion(), before);
+  const changed = await automatic(ruleV1.version);
+  assert.notEqual(changed.id, first.id);
+  assert.equal(changed.score, first.score);
+  const newRule = await automatic(ruleV2.version);
+  assert.notEqual(newRule.id, changed.id);
+  assert.deepEqual(await automatic(ruleV2.version), newRule);
+
+  const manual = await qualifyLead(lead.id, ruleV2.version);
+  assert.notEqual(manual.id, newRule.id);
+  const history = await qualificationRepository.listQualifications(lead.id);
+  assert.equal(history.length, 4);
 });
