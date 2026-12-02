@@ -4,11 +4,12 @@ import { HttpError } from '../http/HttpError.js';
 
 const id = z.uuid();
 const body = z.strictObject({ leadId: id, sellerId: id });
+const emptyBody = z.strictObject({});
 const managers = ['administrador', 'supervisor'];
 
 const noop = (_req, _res, next) => next();
 
-export function createAssignmentRouter({ authenticate, list, eligible, assign, retry, recordFirstContact, idempotency = noop }) {
+export function createAssignmentRouter({ authenticate, list, eligible, assign, retry, recordFirstContact, idempotency = noop, externalIdempotency = idempotency }) {
   const router = Router();
 
   function allow(roles) {
@@ -29,10 +30,18 @@ export function createAssignmentRouter({ authenticate, list, eligible, assign, r
     };
   }
 
+  const validateEmptyBody = (req, _res, next) => {
+    if (req.body !== undefined && !emptyBody.safeParse(req.body).success) throw new HttpError(400, 'Datos inválidos.');
+    if (req.body === undefined && (req.get('Transfer-Encoding') || Number(req.get('Content-Length')) > 0)) {
+      throw new HttpError(415, 'El cuerpo debe enviarse como application/json.');
+    }
+    next();
+  };
+
   router.get('/', allow([...managers, 'vendedor']), async (_req, res) => res.json(await list(res.locals.actor)));
   router.get('/options', allow(managers), async (_req, res) => res.json(await eligible()));
 
-  router.post('/', allow(managers), idempotency, async (req, res) => {
+  router.post('/', allow(managers), externalIdempotency, async (req, res) => {
     const actor = res.locals.actor;
     if (!req.is('application/json')) throw new HttpError(415, 'El cuerpo debe enviarse como application/json.');
     const input = body.safeParse(req.body);
@@ -49,14 +58,14 @@ export function createAssignmentRouter({ authenticate, list, eligible, assign, r
     throw new HttpError(409, conflicts[result.kind]);
   });
 
-  router.post('/:id/retry', allow(managers), idempotency, async (req, res) => {
+  router.post('/:id/retry', allow(managers), validateEmptyBody, externalIdempotency, async (req, res) => {
     const result = await retry(req.params.id);
     if (result.kind === 'updated') return res.json(result.row);
     if (result.kind === 'not_found') throw new HttpError(404, 'No se encontró la derivación.');
     throw new HttpError(409, 'No se puede reintentar este aviso.');
   });
 
-  router.post('/:id/first-contact', allow(['vendedor']), idempotency, async (req, res) => {
+  router.post('/:id/first-contact', allow(['vendedor']), validateEmptyBody, idempotency, async (req, res) => {
     const row = await recordFirstContact(req.params.id, res.locals.actor.id);
     if (!row) throw new HttpError(404, 'No se encontró la derivación.');
     return res.json(row);

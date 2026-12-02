@@ -19,10 +19,11 @@ const campaignBodySchema = z.strictObject({
   startDate: z.string().nullable().optional(),
   endDate: z.string().nullable().optional(),
 });
-// Solo aceptamos page y limit como parámetros de consulta.
+// La búsqueda es texto literal, con paginación acotada.
 const listQuerySchema = z.strictObject({
   page: z.string().regex(/^[1-9]\d*$/).optional(),
-  limit: z.string().regex(/^[1-9]\d*$/).optional()
+  limit: z.string().regex(/^[1-9]\d*$/).optional(),
+  q: z.string().trim().min(1).max(120).refine(value => value.isWellFormed() && !value.includes('\0')).optional()
 });
 // Este endpoint no utiliza parámetros de consulta.
 const campaignQuerySchema = z.strictObject({});
@@ -56,7 +57,7 @@ export function createCampaignRouter({ createCampaign, listCampaigns, getCampaig
     }
 
     // Delegamos la operación al caso de uso.
-    const campaigns = await listCampaigns({ page, limit });
+    const campaigns = await listCampaigns({ page, limit, ...(query.data.q !== undefined && { search: query.data.q }) });
 
     return res.status(200).json(campaigns);
   });

@@ -1,3 +1,4 @@
+import { validateT4Completion } from '../../src/validators/t4Completion.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -79,7 +80,7 @@ test('una operación repetida usa el resultado durable y un 502 medido ocupa el 
       throw Object.assign(new Error('texto interno'), { code: 'HTTP_ERROR', status: 502 });
     },
   };
-  const makeRun = () => makeRunConversationTurn({
+  const makeRun = () => makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: turnRepository, aiGateway: gateway,
     budget: { repository, limits: policy },
   });
@@ -112,7 +113,7 @@ test('una operación repetida usa el resultado durable y un 502 medido ocupa el 
 
 test('timeout sin telemetría conserva la reserva y el siguiente intento no supera el presupuesto', async (t) => {
   const { repository, first, pool } = await fixture(t);
-  const run = makeRunConversationTurn({
+  const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: createPostgresConversationTurnRepository(pool),
     aiGateway: {
       async structuredCompletion() { throw Object.assign(new Error(), { code: 'TIMEOUT' }); },
@@ -163,7 +164,7 @@ test('el historial conserva la propuesta redactada y los datos aceptados incluso
   const presupuesto = { monto: 80000, moneda: null };
   const proposal = { contacto: 'redacted', necesidades: 'matched', presupuesto: 'omitted', urgencia: 'omitted' };
   let calls = 0;
-  const run = makeRunConversationTurn({
+  const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: createPostgresConversationTurnRepository(pool),
     aiGateway: {
       async structuredCompletion(_, { onUsage, onProposal }) {

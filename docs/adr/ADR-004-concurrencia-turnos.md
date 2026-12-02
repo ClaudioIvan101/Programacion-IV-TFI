@@ -47,6 +47,12 @@ Para la derivación comercial usamos bloqueo pesimista corto (`SELECT ... FOR UP
 - **Qué garantiza:** Nunca persiste dos pares de respuestas basados en el mismo contexto previo ni sobrescribe silenciosamente el `context` de otro turno; nunca supera las cuotas configuradas por lead (`FOR UPDATE OF l`); nunca asigna un mismo lead dos veces (`FOR UPDATE` + `UNIQUE`).
 - **Qué NO evita:** Si dos solicitudes con *distinta* `Idempotency-Key` (o sin ella) llegan antes de que ninguna confirme `saveTurn`, ambas pueden invocar al gateway externo antes de que la segunda pierda por `xmin` y reciba `409`. Tampoco ordena automáticamente turnos distintos en una cola FIFO por conversación: rechaza el conflicto con `409` para que el cliente reintente sobre el estado nuevo.
 
+## Actualización de etapa 1
+
+PostgreSQL comprueba el `xmin` antes de invocar el proveedor y admite un solo despacho activo por conversación. El lease dura 15 segundos y se protege con un token de propietario. La escritura del par y el cierre del despacho se confirman juntos. Si el proceso se interrumpe después de reservar, la misma clave recupera un turno de revisión humana una vez vencido el lease, sin volver a despachar al proveedor.
+
+Para las altas locales con `Idempotency-Key`, el efecto y su resultado se guardan en la misma transacción. Para etapas con SMTP o con varias calificaciones, se puede recuperar una clave vencida usando la identidad durable de cada efecto. SMTP marca los envíos interrumpidos como inciertos y solo recupera automáticamente los avisos que nunca fueron tomados.
+
 ## Qué nos haría cambiar de decisión
 
 Reconsideraríamos serializar turnos por `conversationId` mediante cola o lock distribuido antes de invocar al modelo de IA si el costo o las cuotas externas consumidas por llamadas LLM descartadas tras `TURN_CONFLICT` resultaran significativos bajo contención frecuente sobre una misma conversación.

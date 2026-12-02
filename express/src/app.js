@@ -29,17 +29,20 @@ export function createApp({
   assignments,
   checkReadiness,
   writeRequestLog,
+  idempotencyTransaction,
   idempotencyStore = createInMemoryIdempotencyStore(),
 } = {}) {
   const app = express();
   if (performanceMetrics?.enabled) app.use(performanceMetrics.middleware);
   // Middleware reutilizable de idempotencia; en producción usa PostgreSQL y en pruebas en memoria.
-  const idempotency = createIdempotencyMiddleware(idempotencyStore);
+  const idempotency = createIdempotencyMiddleware(idempotencyStore, { transaction: idempotencyTransaction });
+  const externalIdempotency = idempotencyTransaction ? createIdempotencyMiddleware(idempotencyStore, { recoverable: true }) : idempotency;
 
   const authenticateUser = authenticate ?? users?.authenticate ?? leads?.authenticate ?? qualification?.authenticate ?? capture?.authenticate ?? assignments?.authenticate ?? (async () => null);
   const config = parseSecurityConfig(security);
   const limits = createSecurityLimits(config);
   app.disable("x-powered-by");
+  if (config.trustedProxy) app.set('trust proxy', config.trustedProxy);
   app.use(requestContext(writeRequestLog));
   app.use(securityHeaders());
   app.use(originPolicy(config.allowedOrigins));
@@ -60,9 +63,9 @@ export function createApp({
 
   if (capture !== undefined) app.use(createCaptureRouter({ ...capture, authenticate: capture.authenticate ?? authenticateUser, idempotency }));
   // Registra las rutas de leads, conversaciones y mensajes en Express.
-  if (leads !== undefined) app.use(createLeadRouter({ ...leads, authenticate: leads.authenticate ?? authenticateUser, idempotency, turnLimit: limits.ai }));
-  if (qualification !== undefined) app.use(createQualificationRouter({ ...qualification, authenticate: qualification.authenticate ?? authenticateUser, canAccessLead: qualification.canAccessLead ?? leads?.canAccessLead, idempotency }));
-  if (assignments !== undefined) app.use("/assignments", createAssignmentRouter({ ...assignments, authenticate: assignments.authenticate ?? authenticateUser, idempotency }));
+  if (leads !== undefined) app.use(createLeadRouter({ ...leads, authenticate: leads.authenticate ?? authenticateUser, idempotency, turnIdempotency: externalIdempotency, turnLimit: limits.ai }));
+  if (qualification !== undefined) app.use(createQualificationRouter({ ...qualification, authenticate: qualification.authenticate ?? authenticateUser, canAccessLead: qualification.canAccessLead ?? leads?.canAccessLead, idempotency, externalIdempotency, bulkLimit: limits.bulk }));
+  if (assignments !== undefined) app.use("/assignments", createAssignmentRouter({ ...assignments, authenticate: assignments.authenticate ?? authenticateUser, idempotency, externalIdempotency }));
   if (auth !== undefined) app.use("/auth", createAuthRouter(auth));
 
   if (users !== undefined) {

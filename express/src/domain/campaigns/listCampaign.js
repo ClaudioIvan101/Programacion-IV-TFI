@@ -1,6 +1,6 @@
 export function makeListCampaigns({ campaignRepository }) {
 
-  return async function listCampaigns({ page = 1, limit = 20 } = {}) {
+  return async function listCampaigns({ page = 1, limit = 20, search } = {}) {
 
     // Evitamos paginaciones inválidas.
     if (
@@ -16,7 +16,8 @@ export function makeListCampaigns({ campaignRepository }) {
     // item es un array de campañas y total es la cantidad total de campañas.
     const { items, total } = await campaignRepository.list({
       limit,
-      offset
+      offset,
+      ...(search !== undefined && { search }),
     });
 
     return {

@@ -1,3 +1,4 @@
+import { validateT4Completion } from '../../src/validators/t4Completion.js';
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -54,7 +55,7 @@ function turn(overrides = {}) {
 test("el primer turno inicializa el contexto desde el lead y persiste la respuesta", async () => {
   const requests = [];
   const saved = [];
-  const run = makeRunConversationTurn({
+  const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: {
       loadTurn: async () => turn({ name: "Ana" }),
       saveTurn: async (input) => { saved.push(input); },
@@ -125,7 +126,7 @@ test("los turnos siguientes usan el contexto persistido y el historial", async (
     urgencia: null,
   };
   const requests = [];
-  const run = makeRunConversationTurn({
+  const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: {
       loadTurn: async () => turn({
         context,
@@ -164,7 +165,7 @@ test("acota el historial al máximo del contrato", async () => {
     content: `m${index}`,
   }));
   const requests = [];
-  const run = makeRunConversationTurn({
+  const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: {
       loadTurn: async () => turn({ messages }),
       saveTurn: async () => {},
@@ -189,7 +190,7 @@ test("acota el historial al máximo del contrato", async () => {
 
 test("devuelve null si la conversación no existe y no llama al gateway", async () => {
   let called = false;
-  const run = makeRunConversationTurn({
+  const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: { loadTurn: async () => null },
     aiGateway: {
       structuredCompletion: async () => { called = true; },
@@ -201,7 +202,7 @@ test("devuelve null si la conversación no existe y no llama al gateway", async 
 });
 
 test("propaga el código del gateway sin filtrar detalles internos", async () => {
-  const run = makeRunConversationTurn({
+  const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: {
       loadTurn: async () => turn(),
       saveTurn: async () => {},
@@ -221,7 +222,7 @@ test("propaga el código del gateway sin filtrar detalles internos", async () =>
 });
 
 test("rechaza un contexto persistido que no cumple el esquema", async () => {
-  const run = makeRunConversationTurn({
+  const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: {
       loadTurn: async () => turn({ context: { foo: 1 } }),
       saveTurn: async () => {},
@@ -238,7 +239,7 @@ test("rechaza un contexto persistido que no cumple el esquema", async () => {
 test("solicita revisión humana sin guardar datos extraídos de una respuesta inválida", async () => {
   const saved = [];
   const previousContext = contextFromLead({ needs: "Casa" });
-  const run = makeRunConversationTurn({
+  const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: {
       loadTurn: async () => turn({ context: previousContext }),
       saveTurn: async (input) => { saved.push(input); },
@@ -298,7 +299,7 @@ test("persiste una derivación humana tras un fallo definitivo del gateway", asy
     { code: "INVALID_RESPONSE" },
   ]) {
     const saves = [];
-    const run = makeRunConversationTurn({
+    const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
       conversationTurnRepository: {
         loadTurn: async () => turn({ name: "Ana" }),
         saveTurn: async (input) => { saves.push(input); },
@@ -316,7 +317,7 @@ test("persiste una derivación humana tras un fallo definitivo del gateway", asy
 
 test("no guarda una derivación si el gateway rechaza autenticación o solicitud", async () => {
   for (const status of [400, 401, 403, 500]) {
-    const run = makeRunConversationTurn({
+    const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
       conversationTurnRepository: { loadTurn: async () => turn(), saveTurn: async () => assert.fail("no guarda errores internos") },
       aiGateway: { structuredCompletion: async () => { throw Object.assign(new Error(), { code: "HTTP_ERROR", status }); } },
     });
@@ -325,7 +326,7 @@ test("no guarda una derivación si el gateway rechaza autenticación o solicitud
 });
 
 test("no devuelve como exitoso un turno que perdió el control de versión", async () => {
-  const run = makeRunConversationTurn({
+  const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: { loadTurn: async () => turn(), saveTurn: async () => null },
     aiGateway: { structuredCompletion: async () => response() },
   });
@@ -339,7 +340,7 @@ test("mantiene los mensajes más recientes sin superar el límite UTF-8 de T4", 
   }));
   const content = "Mensaje nuevo, también multibyte: 🙂";
   let request;
-  const run = makeRunConversationTurn({
+  const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: { loadTurn: async () => turn({ messages: history }), saveTurn: async () => {} },
     aiGateway: { structuredCompletion: async (payload) => { request = payload; return response(); } },
   });

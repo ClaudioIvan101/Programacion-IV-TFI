@@ -21,109 +21,62 @@ esta sección desde la raíz del repositorio.
 
 PostgreSQL, SMTP y el gateway usan puertos internos de Docker.
 
-### Preparar e iniciar
+### Preparar y evaluar desde un clon limpio
 
-Si todavía no existe `.env`, copiar [.env.example](.env.example) a `.env` en la
-raíz (en PowerShell: `Copy-Item .env.example .env`). **No sobrescribir un `.env`
-existente** ni reutilizar credenciales de otros entornos.
-
-Las tres variables de PostgreSQL son obligatorias y no pueden quedar vacías; para iniciar sesión (`POST /auth/login`) también se requiere `JWT_SECRET_HEX` (64 hexadecimales aleatorios) y, para probar conversaciones sin clave externa, `AI_GATEWAY_PROVIDER=fake`:
-
-| Variable | Propósito |
-| --- | --- |
-| `POSTGRES_DB` | Nombre de la base inicial. |
-| `POSTGRES_USER` | Usuario de inicialización de PostgreSQL; solo para desarrollo. |
-| `POSTGRES_PASSWORD` | Contraseña local: reemplazar el marcador del ejemplo antes de iniciar. |
-| `JWT_SECRET_HEX` | Clave HS256 de 32 bytes (`node -p "require('node:crypto').randomBytes(32).toString('hex')"`). Sin ella el login devuelve `503`. |
-| `AI_GATEWAY_PROVIDER` | `fake` (determinista sin costo) o `gemini` (junto con `GEMINI_API_KEY`). |
-
-El archivo de ejemplo contiene únicamente valores ficticios. Mantener `.env`
-y cualquier credencial fuera de Git. Las variables del entorno de la terminal
-tienen prioridad sobre `.env`. Mailpit no requiere variables en este Compose.
+Requiere Node.js 22 LTS y Docker Desktop con contenedores Linux. En la raíz:
 
 ```bash
-docker compose config --quiet
-docker compose up -d --build --wait
-docker compose ps
-docker compose exec db sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-docker compose exec core-api npm run migrate
-docker compose exec core-api npm run admin:create-first
+npm run setup
+npm test
+```
+
+`setup` copia `.env.example` si falta `.env`, genera valores locales donde
+hay marcadores y prepara las claves de servicio ignoradas por Git. Inicia
+PostgreSQL, Express, Django, React y Mailpit, aplica todas las migraciones,
+carga cuentas de demo y deja en ejecución el worker. La base debe empezar
+con `test_` o terminar en `_test`. El script conserva valores existentes
+y el seed conserva cuentas y campañas ya registradas. La demo usa IA
+falsa de forma predeterminada.
+
+Comprobaciones en el host:
+
+```bash
 curl -fsS http://127.0.0.1:3000/health
 curl -fsS http://127.0.0.1:3000/ready
 curl -fsS http://127.0.0.1:8080/api/health
-docker compose exec ai-gateway python -c "from urllib.request import urlopen; print(urlopen('http://127.0.0.1:3100/health').status, urlopen('http://127.0.0.1:3100/ready').status)"
 ```
 
-La primera ejecución puede descargar las imágenes. `db`, `core-api`, `frontend` y `ai-gateway` deben
-figurar como `healthy`. Ejecutar las migraciones antes de probar las rutas que
-usan datos; `admin:create-first` crea el primer usuario administrador en una terminal interactiva
-(en bases descartables de prueba también existe `npm run setup` con cuentas ficticias de demo). Express expone `/health` y `/ready`; este último comprueba PostgreSQL y las migraciones requeridas (`001`–`013`).
-Para procesar trabajos de recalificación masiva (`POST /leads/requalification-jobs` → `202`), iniciar el worker separado dentro de `core-api` con `docker compose exec -d core-api npm run worker` (o `npm run worker` desde `express/`).
-La interfaz de Mailpit debe abrir en el puerto 8025. Si un puerto publicado ya
-está ocupado, usar otro puerto de host con un archivo Compose local de
-sobrescritura. Mantener `--quiet` al compartir la validación de la configuración
-para evitar exponer contraseñas.
+Express tiene healthcheck de proceso para que el arranque de los servicios
+pueda preceder a las migraciones. `/ready` verifica PostgreSQL y el registro
+de todas las migraciones, hasta 014. Los contenedores Express y worker
+tienen un tiempo de apagado acotado. Django deja de aceptar conexiones
+ante SIGTERM y espera los pedidos activos hasta su propio plazo.
 
-El frontend reenvía las solicitudes con prefijo `/api/` a Express; por
-ejemplo, `/api/health` en el frontend llama a `/health` en Express. Para
-editarlo con recarga automática, mantener Express en Docker y ejecutar
-`npm ci` y `npm run dev` desde `frontend/`.
+Para la demo, abrí `http://127.0.0.1:8080` o usá
+[docs/leadqual-demo.http](docs/leadqual-demo.http). La colección lee
+`LEADQUAL_DEMO_EMAIL` y `LEADQUAL_DEMO_PASSWORD`. Las tres cuentas
+ficticias (`admin@example.invalid`, `supervisor@example.invalid`,
+`vendedor@example.invalid`) usan `Demo-Inmobiliaria-2026!` en bases
+descartables. Mailpit captura el correo localmente. Si el puerto 8025
+está ocupado, configurá `LEADQUAL_MAILPIT_PORT` en `.env`. Si el
+segmento Docker reservado para el proxy está ocupado, configurá juntos
+`LEADQUAL_PROXY_SUBNET`, `LEADQUAL_PROXY_IP` y `LEADQUAL_CORE_PROXY_IP`.
 
-### Habilitar el turno conversacional T4
+Para un entorno sin datos de demo, completá `.env`, arrancá con
+`docker compose up -d --build --wait`, aplicá `docker compose exec core-api npm run migrate`
+y creá el primer administrador con `docker compose exec core-api npm run admin:create-first`
+desde una terminal interactiva. En ese entorno la integración T4 se
+habilita con `node scripts/generate-service-jwt-keys.mjs` y
+`node scripts/compose-t4.mjs up -d --build --wait`. Para iniciar el
+worker separado, usá `node scripts/compose-t4.mjs --profile worker up -d core-worker`.
+El proveedor real requiere configurar `AI_GATEWAY_PROVIDER=gemini` y
+una `GEMINI_API_KEY` local.
 
-El Compose base arranca sin claves de servicio y no habilita el turno. Para
-probar la integración real entre Express y el gateway, generar las claves una
-sola vez y usar el lanzador del archivo Compose opcional:
+Para detener la demo y conservar los datos:
 
 ```bash
-node scripts/generate-service-jwt-keys.mjs
-node scripts/compose-t4.mjs config --quiet
-node scripts/compose-t4.mjs up -d --build --wait
-node scripts/compose-t4.mjs exec core-api npm run migrate
+node scripts/compose-t4.mjs --profile worker down
 ```
-
-El generador no sobrescribe claves. Los archivos en `secrets/` no se versionan.
-El lanzador pasa los PEM solo a Compose, que los monta como archivos de solo
-lectura: la clave privada en Express y la pública en Django, con el usuario
-de cada contenedor. Se requiere soporte de [secretos de origen `environment`](https://docs.docker.com/reference/compose-file/container-spec/#secrets)
-en Docker Compose. Para
-llamar al turno desde Express se necesita además un JWT de usuario emitido por
-`POST /auth/login` para un administrador activo; configurar `JWT_SECRET_HEX`
-en `.env` y crear el primer administrador con `docker compose exec core-api npm run admin:create-first` según el procedimiento de
-[autenticación y alta inicial](express/docs/user-auth.md#configuración-y-primer-administrador).
-
-### Probar una conversación
-
-Para usar Gemini, definí estas dos variables en el archivo local `.env` de
-la raíz. Reemplazá el marcador por la clave que copiaste de Google AI Studio.
-
-```dotenv
-AI_GATEWAY_PROVIDER=gemini
-GEMINI_API_KEY=TU_CLAVE
-```
-
-Compose entrega la variable al gateway de Django. Para una prueba local sin
-llamadas externas, seleccioná `AI_GATEWAY_PROVIDER=fake` en el mismo archivo.
-Con el entorno T4 activo (`node scripts/compose-t4.mjs ...`), las migraciones aplicadas y una cuenta administradora creada, abrí **Chat** en `http://127.0.0.1:8080` o ejecutá la [colección HTTP de demo](docs/leadqual-demo.http)
-con datos ficticios (requiere definir `LEADQUAL_DEMO_EMAIL` y `LEADQUAL_DEMO_PASSWORD`).
-
-### Detener y conservar los datos
-
-```bash
-docker compose down
-```
-
-Si se habilitó el turno T4, usar `node scripts/compose-t4.mjs down`.
-
-Detiene y elimina los contenedores y la red, pero conserva el volumen de
-PostgreSQL. **No agregar `-v`/`--volumes`** salvo que se quiera borrar la base.
-Cambiar `POSTGRES_*` en `.env` no reconfigura una base ya inicializada: conservar
-los valores existentes o planificar una migración explícita, sin eliminar datos
-para resolver diferencias de credenciales.
-
-Referencia: [inicio con Compose](https://docs.docker.com/reference/cli/docker/compose/up/),
-[detención y volúmenes](https://docs.docker.com/reference/cli/docker/compose/down/) e
-[interpolación de variables](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
 
 ## Backend Express
 
@@ -142,7 +95,7 @@ Para procesar trabajos en cola (`POST /leads/requalification-jobs`), ejecutar en
 npm run worker
 ```
 
-La API escucha en `http://localhost:3000`; `GET /health` reporta disponibilidad del proceso y `GET /ready` valida PostgreSQL y las migraciones `001`–`013`.
+La API escucha en `http://localhost:3000`; `GET /health` reporta disponibilidad del proceso y `GET /ready` valida PostgreSQL y las migraciones `001`–`014`.
 
 ### Comandos de evaluación (copia limpia en base aislada)
 
@@ -178,7 +131,6 @@ $env:NODE_ENV = 'test'
 $env:ALLOW_DEMO_SEED = 'yes'
 $env:RUN_DB_TESTS = '1'
 npm run setup
-npm run seed
 npm run lint
 npm run test:all
 ```
@@ -195,7 +147,7 @@ ficticias `admin@example.invalid`, `supervisor@example.invalid` y
 hash Argon2id. Si el correo ya existe, no cambia su contraseña. Para habilitar
 login se necesita `JWT_SECRET_HEX` válido; nunca usar esas cuentas en producción.
 
-`test:all` ejecuta suites de Express, frontend, Python y contratos; requiere las
+`test:all` ejecuta Express, frontend, Python, contratos, factory y smoke T4; requiere las
 dependencias Python de `python/requirements.txt` y `contracts/requirements-test.txt`,
 y PostgreSQL de pruebas configurado para los tests de integración. Definir
 `PYTHON` con la ruta del intérprete del entorno virtual si no es `python`.
@@ -229,7 +181,7 @@ Detener cualquiera de los servidores con Ctrl+C.
 ## Pruebas automáticas
 
 Desde la raíz, con Node.js 22 y Docker, ejecutá `npm test`. El comando crea
-un entorno temporal aislado (`compose.test.yaml`, base `leadqual_test` en `tmpfs`) con PostgreSQL 16 real, aplica migraciones `001`–`013` y ejecuta las suites de Express (incluyendo DB y concurrencia), Django, contratos, frontend, factory y el smoke T4 con el proveedor simulado, eliminando contenedores y volúmenes temporales al finalizar.
+un entorno temporal aislado (`compose.test.yaml`, base `leadqual_test` en `tmpfs`) con PostgreSQL 16 real, ejecuta setup y lint, y luego ejecuta las suites de Express (incluyendo DB y concurrencia), Django, contratos, frontend, factory y el smoke T4 con el proveedor simulado. Incluye k6 para la comprobación de parseo del arnés y elimina contenedores y volúmenes temporales al finalizar. GitHub Actions usa el mismo comando de evaluación.
 
 Las suites por componente también pueden correrse por separado:
 
@@ -308,14 +260,9 @@ el servidor. Cambiar un ID no concede acceso a recursos ajenos.
 | Login, salud y disponibilidad | Sí | Sí | Sí | Sí |
 
 Las contraseñas nuevas utilizan Argon2id (19456KiB,2iteraciones,1vía,32bytes y
-salt aleatorio). Las cuentas scrypt existentes conservan la verificación; no se
-fuerza un cambio ni se realiza migración automática en este bloque.
-Los límites de login, IA y captación pública devuelven 429 y datos de reintento.
-Son contadores locales por proceso: varias réplicas requieren un almacén compartido
-y topología de proxies verificada. CORS permite solo orígenes explícitos y no
+salt aleatorio). Las cuentas activas con scrypt migran a Argon2id al iniciar sesión con la contraseña correcta. La actualización condicional conserva cualquier cambio simultáneo de contraseña.
+Los límites de login, IA, captación pública y recalificación devuelven 429 y datos de reintento. La recalificación se limita por cuenta, y la variante ingenua acepta un lote en curso por proceso. Los demás límites usan la IP vista por Express. En Compose se confía únicamente en el Nginx de la red dedicada, que reemplaza los encabezados reenviados. Los contadores son locales a cada proceso. CORS permite solo orígenes explícitos y no
 sustituye autenticación. El frontend conserva su proxy de mismo origen `/api`.
 
-Auditoría de producción: 0 vulnerabilidades. Auditoría completa: 2 moderadas de
-desarrollo (glob/minimatch de migraciones), 0 altas/0 críticas. No se presentan las
-moderadas como resueltas. Consulte [la guía de seguridad](express/docs/security.md)
+La evaluación de etapa 1 actualizó las dependencias transitivas de migración. La lista de avisos vigente se consulta con `npm audit --prefix express` y `npm audit --prefix frontend`. Consulte [la guía de seguridad](express/docs/security.md)
 y [el informe del bloque5](docs/security-review.md) para configuración y límites.

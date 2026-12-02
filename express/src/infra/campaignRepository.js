@@ -29,7 +29,7 @@ export function createPostgresCampaignRepository(pool) {
       return result.rows[0];
     },
     // Listar campañas con paginación.
-    async list({ limit, offset }) {
+    async list({ limit, offset, search = null }) {
       // Consultamos las campañas de la página solicitada.
       const result = await pool.query(
         `SELECT
@@ -42,14 +42,15 @@ export function createPostgresCampaignRepository(pool) {
            created_at AS "createdAt",
            updated_at AS "updatedAt"
          FROM campaigns
+         WHERE $3::text IS NULL OR strpos(lower(name), lower($3)) > 0
          ORDER BY id DESC
          LIMIT $1 OFFSET $2`,
-        [limit, offset]
+        [limit, offset, search]
       );
 
       // Consultamos la cantidad total de campañas.
       const countResult = await pool.query(
-        "SELECT COUNT(*) AS total FROM campaigns"
+        'SELECT COUNT(*) AS total FROM campaigns WHERE $1::text IS NULL OR strpos(lower(name), lower($1)) > 0', [search]
       );
 
       // Devolvemos las campañas y el total.

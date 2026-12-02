@@ -1,3 +1,4 @@
+import { validateT4Completion } from './validators/t4Completion.js';
 import { parseAiLimits } from "./config/aiLimits.js";
 import { createPostgresAiTurnUsageRepository } from "./infra/aiTurnUsageRepository.js";
 import { createApp } from "./app.js";
@@ -33,6 +34,7 @@ import { makeAssignmentUseCases } from "./domain/assignments/assignmentUseCases.
 import { createPostgresAssignmentRepository } from "./infra/assignmentRepository.js";
 import { createAssignmentNotifier } from "./infra/assignmentNotifier.js";
 import { createPostgresIdempotencyStore } from "./infra/idempotencyStore.js";
+import { transactionalDatabase, withDatabaseTransaction } from './infra/transaction.js';
 import { readFile } from "node:fs/promises";
 
 // Los esquemas T4 se leen del contrato compartido. La misma ruta relativa
@@ -97,7 +99,7 @@ async function buildConversationTurn({ conversationTurnRepository, aiTurnUsageRe
     httpAuthorization: { origin, environment: process.env.NODE_ENV },
   });
 
-  return makeRunConversationTurn({
+  return makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository, aiGateway,
     budget: { repository: aiTurnUsageRepository, limits: parseAiLimits() },
   });
@@ -106,13 +108,14 @@ async function buildConversationTurn({ conversationTurnRepository, aiTurnUsageRe
 // Aquí elegimos los adaptadores y conectamos las dependencias.
 export const performanceMetrics = createPerformanceMetrics({ enabled: process.env.PERFORMANCE_METRICS_ENABLED === '1' });
 export const pool = createPostgresPool(process.env, { performanceMetrics });
-const campaignRepository = createPostgresCampaignRepository(pool);
-const userRepository = createPostgresUserRepository(pool);
-const captureRepository = createPostgresCaptureRepository(pool);
-const leadRepository = createPostgresLeadRepository(pool);
-const qualificationRepository = createPostgresQualificationRepository(pool);
+const db = transactionalDatabase(pool);
+const campaignRepository = createPostgresCampaignRepository(db);
+const userRepository = createPostgresUserRepository(db);
+const captureRepository = createPostgresCaptureRepository(db);
+const leadRepository = createPostgresLeadRepository(db);
+const qualificationRepository = createPostgresQualificationRepository(db);
 const conversationTurnRepository = createPostgresConversationTurnRepository(pool);
-const idempotencyStore = createPostgresIdempotencyStore(pool);
+const idempotencyStore = createPostgresIdempotencyStore(db);
 // Puede ser null si el gateway de IA no está configurado en este despliegue.
 const runConversationTurn = await buildConversationTurn({
   conversationTurnRepository,
@@ -120,6 +123,7 @@ const runConversationTurn = await buildConversationTurn({
 });
 // La clave HS256 de usuarios se usa solo dentro de Express.
 const secretHex = process.env.JWT_SECRET_HEX;
+if (process.env.NODE_ENV === 'production' && !secretHex) throw new Error('JWT_SECRET_HEX es obligatoria en producción.');
 const authenticate = createJwtAuthenticator({
   secretHex,
   findUserById: (id) => userRepository.findById(id),
@@ -131,9 +135,14 @@ export const useCases = {
   authenticate,
   security: securityConfigFromEnv(),
   idempotencyStore,
+  idempotencyTransaction: execute => withDatabaseTransaction(db, execute),
   checkReadiness: createPostgresReadiness(pool),
   auth: {
-    login: issueToken ? makeLogin({ userRepository, verifyPassword, issueToken }) : null,
+    login: issueToken ? makeLogin({ userRepository, verifyPassword, issueToken, async upgradePassword(user, password) {
+      if (user.passwordHash.startsWith('scrypt$')) {
+        await userRepository.replacePasswordHash(user.id, user.passwordHash, await hashPassword(password));
+      }
+    } }) : null,
   },
   leads: {
     // Copia métodos como listLeads y createMessage al objeto que recibe el router.
@@ -143,6 +152,7 @@ export const useCases = {
     // Null cuando el gateway de IA no está configurado; el router responde 503.
     authenticate,
     runConversationTurn,
+    durableTurn: Boolean(runConversationTurn),
   },
   // Los casos de uso de captación comparten el mismo adaptador de persistencia.
   capture: {
@@ -165,7 +175,7 @@ export const useCases = {
   assignments: {
     authenticate,
     ...makeAssignmentUseCases({
-      repository: createPostgresAssignmentRepository(pool),
+      repository: createPostgresAssignmentRepository(db),
       notify: createAssignmentNotifier(process.env.ASSIGNMENT_SMTP_URL),
     }),
   },

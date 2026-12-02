@@ -2,6 +2,7 @@
 !express/package.json
 !express/package-lock.json
 !express/index.js
+!express/eslint.config.js
 !express/src/*.js
 !express/src/**/*.js
 !express/scripts/*.js

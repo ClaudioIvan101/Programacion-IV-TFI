@@ -11,6 +11,9 @@ if (!["development", "test", "production"].includes(nodeEnv)) {
   );
 }
 
+const host = process.env.HOST ?? '0.0.0.0';
+if (!host || /[\s/]/.test(host)) throw new Error('HOST debe ser una dirección o nombre válido.');
+
 const env = {
   nodeEnv,
 
@@ -19,7 +22,7 @@ const env = {
   port: parsePort(process.env.PORT),
 
   // Dentro de Docker, permite recibir conexiones desde fuera del contenedor.
-  host: process.env.HOST || "0.0.0.0",
+  host,
 };
 
 // Conservamos la exportación que ya utiliza server.js.

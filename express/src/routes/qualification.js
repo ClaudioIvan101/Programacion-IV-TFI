@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { HttpError } from '../http/HttpError.js';
@@ -33,6 +34,8 @@ export function createQualificationRouter({
   enqueueRequalificationJob, getRequalificationJob, listQualifications,
   canAccessLead,
   idempotency = noop,
+  externalIdempotency = idempotency,
+  bulkLimit = noop,
 }) {
   const router = Router();
 
@@ -52,7 +55,7 @@ export function createQualificationRouter({
   };
 
   // Se valida la solicitud antes de delegar reglas de negocio y persistencia.
-  const validate = (schema, handle) => async (req, res) => {
+  const validate = (schema, handle) => async (req, res, next) => {
     if (Object.keys(req.query).length || Object.values(req.params).some((value) => !id.safeParse(value).success)) {
       throw new HttpError(400, 'Datos inválidos.');
     }
@@ -62,7 +65,7 @@ export function createQualificationRouter({
     }
     const body = schema.safeParse(req.body);
     if (!body.success) throw new HttpError(400, 'Datos inválidos.');
-    return handle(req, res, body.data);
+    return handle(req, res, body.data, next);
   };
 
   async function saveFacts(req, res, data) {
@@ -98,6 +101,7 @@ export function createQualificationRouter({
     if (Object.keys(req.query).length || !/^\d+$/.test(req.params.version)) {
       throw new HttpError(400, 'Datos inválidos.');
     }
+    if (req.body !== undefined && !z.strictObject({}).safeParse(req.body).success) throw new HttpError(400, 'Datos inválidos.');
     const version = Number(req.params.version);
     if (!Number.isInteger(version) || version < 1 || version > 2_147_483_647) {
       throw new HttpError(400, 'Datos inválidos.');
@@ -108,13 +112,30 @@ export function createQualificationRouter({
   });
 
   const qualificationRequest = z.strictObject({ ruleSetVersion: z.number().int().min(1).max(2_147_483_647) });
-  router.post('/leads/requalifications', protect, idempotency, validate(qualificationRequest, async (_req, res, body) => {
-    const result = await requalifyLeads(body.ruleSetVersion);
-    if (!result) throw new HttpError(404, 'Versión de reglas no encontrada.');
-    return res.json(result);
-  }));
+  const validateBulk = validate(qualificationRequest, (_req, res, body, next) => {
+    res.locals.requalification = body;
+    return next();
+  });
+  let recalculating = false;
+  router.post('/leads/requalifications', protect, validateBulk, bulkLimit, externalIdempotency, async (req, res) => {
+    const body = res.locals.requalification;
+    if (recalculating) throw new HttpError(409, 'Ya hay una recalificación en curso.');
+    const key = req.get('Idempotency-Key');
+    const getOperationId = key ? (leadId => createHash('sha256')
+      .update(JSON.stringify(['naive', res.locals.actor.id, key, body.ruleSetVersion, leadId]))
+      .digest('hex').slice(0, 32)) : undefined;
+    recalculating = true;
+    try {
+      const result = await requalifyLeads(body.ruleSetVersion, getOperationId);
+      if (!result) throw new HttpError(404, 'Versión de reglas no encontrada.');
+      return res.json(result);
+    } finally {
+      recalculating = false;
+    }
+  });
 
-  router.post('/leads/requalification-jobs', protect, idempotency, validate(qualificationRequest, async (req, res, body) => {
+  router.post('/leads/requalification-jobs', protect, validateBulk, bulkLimit, idempotency, async (req, res) => {
+    const body = res.locals.requalification;
     const job = await enqueueRequalificationJob({
       ruleSetVersion: body.ruleSetVersion,
       requestedBy: res.locals.actor?.id ?? null,
@@ -122,7 +143,7 @@ export function createQualificationRouter({
     });
     if (!job) throw new HttpError(404, 'Versión de reglas no encontrada.');
     return res.status(202).json(job);
-  }));
+  });
 
   router.get('/leads/requalification-jobs/:jobId', protect, validate(null, async (req, res) => {
     const job = await getRequalificationJob(req.params.jobId);

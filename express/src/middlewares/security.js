@@ -24,8 +24,9 @@ export function originPolicy(allowedOrigins) {
   });
 }
 
-export function createSecurityLimits({ windowMs, loginLimit, aiLimit, publicLimit }) {
-  const create = (limit) => rateLimit({
+export function createSecurityLimits({ windowMs, loginLimit, aiLimit, publicLimit, bulkLimit }) {
+  const create = (limit, keyGenerator) => rateLimit({
+    ...(keyGenerator && { keyGenerator }),
     windowMs, limit, standardHeaders: 'draft-8', legacyHeaders: false,
     handler: (_req, _res, next) => next(new HttpError(429)),
     // Los diagnósticos internos de la biblioteca pueden contener IPs o stacks.
@@ -35,5 +36,5 @@ export function createSecurityLimits({ windowMs, loginLimit, aiLimit, publicLimi
     },
     // Keep the library's IP normalization and proxy validation enabled.
   });
-  return { login: create(loginLimit), ai: create(aiLimit), public: create(publicLimit) };
+  return { login: create(loginLimit), ai: create(aiLimit), public: create(publicLimit), bulk: create(bulkLimit, (_req, res) => res.locals.actor.id) };
 }

@@ -120,7 +120,7 @@ export function createPostgresQualificationRepository(pool) {
       });
     },
 
-    async recordQualification(leadId, ruleSetVersion, evaluate) {
+    async recordQualification(leadId, ruleSetVersion, evaluate, operationId = null) {
       return inTransaction(pool, async (client) => {
         // El mismo lead queda protegido contra un cambio de datos hasta guardar la calificación.
         const { rows: [lead] } = await client.query(
@@ -137,11 +137,12 @@ export function createPostgresQualificationRepository(pool) {
 
         const { decision, score, breakdown } = evaluate(lead, ruleSet);
         const { rows: [record] } = await client.query(
-          `INSERT INTO lead_qualifications AS q (lead_id, rule_set_version, decision, score, breakdown)
-           VALUES ($1, $2, $3, $4, $5::jsonb) RETURNING ${qualificationColumns}`,
-          [leadId, ruleSetVersion, decision, score, JSON.stringify(breakdown)],
+          `INSERT INTO lead_qualifications AS q (lead_id, rule_set_version, decision, score, breakdown, operation_id)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+           ON CONFLICT (operation_id) WHERE operation_id IS NOT NULL DO NOTHING RETURNING ${qualificationColumns}`,
+          [leadId, ruleSetVersion, decision, score, JSON.stringify(breakdown), operationId],
         );
-        return record;
+        return record ?? (await client.query(`SELECT ${qualificationColumns} FROM lead_qualifications q WHERE operation_id = $1`, [operationId])).rows[0];
       });
     },
 

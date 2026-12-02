@@ -185,12 +185,15 @@ export function createLeadRouter(leads) {
     return res.json(result);
   }));
   // Pasa el mensaje al caso de uso y devuelve el resultado del turno.
-  router.post('/conversations/:conversationId/turn', leads.turnLimit ?? noop, protectTurn, idempotency, validate(async (req, res, body) => {
+  router.post('/conversations/:conversationId/turn', leads.turnLimit ?? noop, protectTurn, leads.durableTurn ? noop : (leads.turnIdempotency ?? idempotency), validate(async (req, res, body) => {
     if (!leads.runConversationTurn) {
       throw new HttpError(503, 'Asistente no disponible.');
     }
     try {
       const idempotencyKey = req.get('Idempotency-Key');
+      if (idempotencyKey !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(idempotencyKey)) {
+        throw new HttpError(400, 'Clave de idempotencia inválida.');
+      }
       const turn = await leads.runConversationTurn({
         conversationId: req.params.conversationId,
         content: body.content,

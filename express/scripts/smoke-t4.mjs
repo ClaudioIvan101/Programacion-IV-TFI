@@ -1,3 +1,4 @@
+import { validateT4Completion } from '../src/validators/t4Completion.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -72,7 +73,7 @@ async function verifyCorrelatedTurn(aiGateway, readDjangoLogs, expectedStatus) {
     import('../src/domain/ai/runConversationTurn.js'),
   ]);
   const expressLogs = [];
-  const runConversationTurn = makeRunConversationTurn({
+  const runConversationTurn = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     aiGateway,
     conversationTurnRepository: {
       loadTurn: async () => ({ version: '1', context: null, messages: [] }),
