@@ -115,6 +115,7 @@ test('etapa 2: captación pública, aislamiento, revisión, reasignación y conv
   const messages = await (await request(firstPath + '/messages', { token: first.token })).json();
   assert.deepEqual(messages.map(row => row.role), ['lead', 'assistant', 'assistant']);
   assert.deepEqual(messages.at(-1), { role: 'assistant', content: resolution.body.response });
+  assert.ok(messages.every(row => !('turnResult' in row) && !('aiAudit' in row)));
 
   const { version } = await useCases.qualification.publishRuleSet({
     threshold: 1, status: 'draft', rules: [{ type: 'hasNeeds', points: 2 }],

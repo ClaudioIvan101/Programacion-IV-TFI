@@ -6,7 +6,9 @@ vuelve a traducir el resultado. Las precondiciones viven en
 ni reglas de negocio ni políticas de autenticación.
 """
 
+from base64 import urlsafe_b64encode
 from functools import partial
+import json
 from threading import BoundedSemaphore
 from time import monotonic
 
@@ -24,6 +26,11 @@ from .services.structured_completions import CompletionFailure, ZERO_USAGE, comp
 
 PROVIDER_SLOTS = BoundedSemaphore(settings.AI_GATEWAY_MAX_CONCURRENCY)
 BATCH_SLOTS = BoundedSemaphore(max(0, settings.AI_GATEWAY_MAX_CONCURRENCY - 1))
+
+
+def _completion_headers(usage, states, record):
+    encoded = urlsafe_b64encode(json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode()).decode()
+    return {**usage_headers(usage), "X-AI-Proposal": states, "X-AI-Proposal-Record": encoded.rstrip("=")}
 
 
 def structured_completions(request):
@@ -52,8 +59,8 @@ def structured_completions(request):
         return service_error_response(request, CompletionFailure("RATE_LIMITED", usage=ZERO_USAGE))
 
     if outcome == "replay":
-        response, reported, proposal = cached
-        return json_response(200, response, {**usage_headers(reported), "X-AI-Proposal": proposal})
+        response, reported, proposal, record = cached
+        return json_response(200, response, _completion_headers(reported, proposal, record))
 
     try:
         # 2. Elige Gemini o el proveedor simulado según la configuración.
@@ -74,7 +81,7 @@ def structured_completions(request):
             if not PROVIDER_SLOTS.acquire(blocking=False):
                 raise CompletionFailure("RATE_LIMITED", usage=ZERO_USAGE)
             try:
-                response, reported, proposal = complete(
+                response, reported, proposal, record = complete(
                     gateway_request.payload,
                     deadline_seconds=gateway_request.deadline_at - monotonic(),
                     provider=provider,
@@ -88,7 +95,7 @@ def structured_completions(request):
             if batch:
                 BATCH_SLOTS.release()
         DEFAULT_IDEMPOTENCY_STORE.complete(
-            gateway_request.idempotency_key, payload_hash, (response, reported, proposal)
+            gateway_request.idempotency_key, payload_hash, (response, reported, proposal, record)
         )
     except CompletionFailure as failure:
         DEFAULT_IDEMPOTENCY_STORE.release(gateway_request.idempotency_key)
@@ -98,7 +105,7 @@ def structured_completions(request):
         raise
 
     # 4. Envía a Express el JSON por HTTP con estado 200.
-    return json_response(200, response, {**usage_headers(reported), "X-AI-Proposal": proposal})
+    return json_response(200, response, _completion_headers(reported, proposal, record))
 
 
 def probe(request, *, check_provider=False):

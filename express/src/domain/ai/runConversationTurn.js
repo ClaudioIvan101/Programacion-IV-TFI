@@ -179,12 +179,16 @@ export function makeRunConversationTurn({
     async function completeTurn() {
       let responseBody;
       let proposal;
+      let reviewableProposal;
       try {
         // 1. Espera los datos de Django ya validados por el cliente HTTP.
         responseBody = await aiGateway.structuredCompletion(request, {
           idempotencyKey: usageId ?? idempotencyKey ?? newId(),
           deadline,
-          onProposal: (states) => { proposal = states; },
+          onProposal: (states, record) => {
+            proposal = states;
+            reviewableProposal = record;
+          },
           ...budgetOptions,
         });
       } catch (error) {
@@ -225,6 +229,7 @@ export function makeRunConversationTurn({
         result.aiAudit = {
           proposal: { ...proposal, freeText: "redacted" },
           acceptedData: { necesidades, presupuesto, urgencia },
+          ...(reviewableProposal && { reviewableProposal }),
         };
       }
       // 3. Guarda ambos mensajes, el contexto actualizado y el resultado del turno.

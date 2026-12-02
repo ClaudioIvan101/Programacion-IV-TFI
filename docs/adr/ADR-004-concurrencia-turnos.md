@@ -45,13 +45,17 @@ Para la derivación comercial usamos bloqueo pesimista corto (`SELECT ... FOR UP
 ## Consecuencias y limitaciones
 
 - **Qué garantiza:** Nunca persiste dos pares de respuestas basados en el mismo contexto previo ni sobrescribe silenciosamente el `context` de otro turno; nunca supera las cuotas configuradas por lead (`FOR UPDATE OF l`); nunca asigna un mismo lead dos veces (`FOR UPDATE` + `UNIQUE`).
-- **Qué NO evita:** Si dos solicitudes con *distinta* `Idempotency-Key` (o sin ella) llegan antes de que ninguna confirme `saveTurn`, ambas pueden invocar al gateway externo antes de que la segunda pierda por `xmin` y reciba `409`. Tampoco ordena automáticamente turnos distintos en una cola FIFO por conversación: rechaza el conflicto con `409` para que el cliente reintente sobre el estado nuevo.
+- **Orden entre turnos:** PostgreSQL admite un solo despacho en la versión vigente antes de invocar al proveedor. Los turnos simultáneos reciben `409` y pueden reintentar sobre el estado nuevo. La aplicación no mantiene una cola FIFO de chat.
 
 ## Actualización de etapa 1
 
 PostgreSQL comprueba el `xmin` antes de invocar el proveedor y admite un solo despacho activo por conversación. El lease dura 15 segundos y se protege con un token de propietario. La escritura del par y el cierre del despacho se confirman juntos. Si el proceso se interrumpe después de reservar, la misma clave recupera un turno de revisión humana una vez vencido el lease, sin volver a despachar al proveedor.
 
 Para las altas locales con `Idempotency-Key`, el efecto y su resultado se guardan en la misma transacción. Para etapas con SMTP o con varias calificaciones, se puede recuperar una clave vencida usando la identidad durable de cada efecto. SMTP marca los envíos interrumpidos como inciertos y solo recupera automáticamente los avisos que nunca fueron tomados.
+
+## Actualización de etapa 2
+
+El bloqueo del lead y el índice parcial de la migración 015 mantienen una derivación vigente. El vínculo con la asignación anterior conserva el historial e impide duplicar una reasignación. La revisión humana invalida la versión del contexto cuando publica una respuesta comercial.
 
 ## Qué nos haría cambiar de decisión
 

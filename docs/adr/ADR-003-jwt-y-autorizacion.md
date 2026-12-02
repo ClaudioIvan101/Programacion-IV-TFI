@@ -4,6 +4,10 @@
 **Fecha de registro** · 1 de diciembre de 2026.
 **Participantes identificados en Git** · Martín Moschen, implementación de login y permisos (`e610454`). Claudio Gómez, refuerzo de acceso por recurso (`abb5032`). La fecha de registro no se usa como fecha de una aprobación grupal.
 
+## Alcance público y auditoría
+
+La credencial aleatoria de conversación vence a los siete días y solo concede lectura y turnos sobre su conversación. El webhook autentica su origen con un secreto propio. El historial de propuestas de IA se limita a administradores activos y se omite en la API pública, la vista de supervisión y la de vendedor.
+
 ## Contexto
 
 LeadQual distingue visitantes de captación de tres roles internos. Una sesión emitida antes de una baja o cambio de rol tiene que respetar el estado actual. Un vendedor solo puede ver los recursos asignados. El navegador llama a Express a través de Nginx y el gateway necesita una identidad de servicio independiente.

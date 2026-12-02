@@ -75,6 +75,17 @@ paths:
           headers:
             X-AI-Usage:
               $ref: '#/components/headers/AiUsage'
+            X-AI-Proposal:
+              description: Cuatro estados de propuesta en orden contacto, necesidad, presupuesto y urgencia.
+              schema:
+                type: string
+                pattern: '^(omitted|matched|redacted)(,(omitted|matched|redacted)){3}$'
+            X-AI-Proposal-Record:
+              description: Registro comercial minimizado para auditoría administrativa, codificado como Base64URL.
+              schema:
+                type: string
+                maxLength: 512
+                pattern: '^[A-Za-z0-9_-]+$'
             X-Request-Id:
               description: UUID de correlación. El gateway genera uno si el
                 encabezado recibido falta o es inválido.

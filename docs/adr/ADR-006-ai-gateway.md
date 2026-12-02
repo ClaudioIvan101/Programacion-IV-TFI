@@ -26,6 +26,8 @@ Express conserva las acciones de negocio y reserva las cuotas del lead en Postgr
 - Las cuotas acumuladas se comprueban con una reserva transaccional. La telemetría completa permite conciliar la reserva y un fallo incierto conserva el monto reservado. El semáforo del gateway limita por proceso. El esquema y la proyección de salida aíslan las propuestas del modelo de las decisiones de puntaje, permisos y asignación. [Límites y errores](../api.md#turno-de-ia) · [Política de salida](../../python/ai_gateway/services/conversation_policy.py)
 - El adaptador de prueba es determinista. Los fallos de proveedor cubiertos terminan en revisión humana y las suites no consumen crédito de Gemini. [Contrato T4](../../contracts/ai-gateway.openapi.yaml) · [Evidencia de regresión](../ataque.md#regresión-defensiva-de-inyección-de-instrucciones)
 
+- El carril batch compite solo por la capacidad no reservada para live. Django proyecta el contenido hacia el catálogo y los hechos declarados. El historial administrativo conserva por turno los estados, el presupuesto propuesto y los valores de los catálogos. El contacto, el texto libre y los valores fuera de catálogo se redactan antes del transporte interno.
+
 ## Cuándo revisar
 
-Revisar cuando más de una réplica de Django deba compartir un límite global del proveedor o cuando se incorpore el procesamiento masivo y necesite reservar capacidad para los turnos en vivo.
+Revisar cuando más de una réplica de Django deba compartir un límite global del proveedor o si el perfil de carga exige más de un cupo reservado para los turnos en vivo.

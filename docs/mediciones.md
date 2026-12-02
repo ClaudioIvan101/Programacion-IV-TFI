@@ -57,6 +57,8 @@
 
 ## Etapa 2 · Recalificación con T4
 
+La verificación final conserva estas mediciones locales con el proveedor falso. La prueba operativa de Gemini real usa una base chica y queda fuera de la comparación de rendimiento.
+
 Hipótesis registrada antes de la ejecución. Con 2.000 interesados, el mismo extractor T4 en ambas versiones, dos consumidores de cola y 60 segundos medidos de chat por corrida, la versión con cola completará al menos 1,5 veces más leads por segundo y su p95 de chat quedará dentro del 115 % del p95 ingenuo. Se usarán tres repeticiones por versión, proveedor falso con demoras controladas de 100 ms en live y 50 ms en batch y PostgreSQL 16 aislado.
 
 **Entorno.** Windows 11 x64, compilación 26200, Intel Core i5-10400F, 15,9 GiB de RAM. API, worker, Django falso y k6 en el host. PostgreSQL 16 en Docker, con una base y un esquema reservados en un volumen temporal. Versiones Node.js 22.17.1, Python 3.13.5 y k6 2.4.0. Docker Desktop y servicios locales preexistentes estaban activos. La construcción y verificación Docker de la etapa 2 coincidió con parte de las mediciones. La base del worktree era `82fea3d47b6349f03cf5677792af657c8c042e9e` y la API, el worker y el gateway ya incluían los cambios que se midieron.

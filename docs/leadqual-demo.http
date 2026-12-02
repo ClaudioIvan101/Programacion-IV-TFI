@@ -178,6 +178,10 @@ Idempotency-Key: {{$guid}}
 
 {"type":"message","conversationId":"{{messageConversation}}","token":"{{messageCapability}}","content":"Quiero comprar."}
 
+### Inspeccionar la propuesta minimizada y los hechos aceptados como administrador
+GET {{baseUrl}}/conversations/{{stage2Conversation}}/messages
+Authorization: Bearer {{token}}
+
 ### Consultar la cola de revisión después de un fallo del proveedor falso
 GET {{baseUrl}}/reviews
 Authorization: Bearer {{token}}
