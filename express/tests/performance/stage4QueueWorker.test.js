@@ -12,6 +12,7 @@ import { createPostgresRequalificationQueueRepository } from '../../src/infra/re
 import { createPerformanceMetrics } from '../../src/infra/performanceMetrics.js';
 import { makeApplyQualificationData } from '../../src/domain/leads/applyQualificationData.js';
 import { makeQualificationUseCases } from '../../src/domain/leads/qualifyLead.js';
+import { createRequalificationExtraction } from '../../src/services/requalificationExtraction.js';
 import { createRequalificationWorker } from '../../src/services/requalificationWorker.js';
 import { makeRunConversationTurn } from '../../src/domain/ai/runConversationTurn.js';
 import { createExperiment } from '../../scripts/performance/stage1-experiment.js';
@@ -140,11 +141,27 @@ test('API separa aceptación (202) de ejecución y restringe inicio/progreso a a
   assert.equal((await fetch(`${baseUrl}/leads/requalification-jobs/${job.id}`, { headers: { Authorization: 'Bearer seller-token' } })).status, 403);
   assert.equal((await fetch(`${baseUrl}/leads/requalification-jobs/not-a-uuid`, { headers: { Authorization: 'Bearer admin-token' } })).status, 400);
 
+  let providerCalls = 0;
+  const extractHistorical = createRequalificationExtraction({
+    async structuredCompletion(request) {
+      assert.equal(request.lane, 'batch');
+      providerCalls++;
+      return {
+        data: {
+          assistant_message: 'Consulta recibida.', summary: 'Consulta sintética.',
+          extracted_data: { contacto: null, necesidades: null, presupuesto: null, urgencia: null },
+          next_question_key: null, missing_fields: [],
+        },
+        usage: { input_tokens: 0, output_tokens: 0 }, model: 'fake', latency_ms: 1,
+      };
+    },
+  }, { loadHistoricalLead: async id => ({ ...state.leads.get(id), version: '1' }) });
   const metrics = createPerformanceMetrics({ enabled: true });
   const worker = createRequalificationWorker({
     queueRepository: repos.requalificationQueueRepository,
     concurrency: 4,
     performanceMetrics: metrics,
+    extractHistorical,
   });
   metrics.start();
   await worker.drainOnce();
@@ -159,6 +176,7 @@ test('API separa aceptación (202) de ejecución y restringe inicio/progreso a a
   assert.deepEqual(finished.progress, { pending: 0, processing: 0, completed: 2000, failed: 0 });
   assert.deepEqual(finished.decisions, fixture.manifest.decisions);
   assert.equal(state.qualifications.size, 2000);
+  assert.equal(providerCalls, 2000);
   assert.equal(workerMetrics.worker.queueWait.count, 2000);
   assert.equal(workerMetrics.worker.taskDuration.count, 2000);
   assert.equal(workerMetrics.worker.outcomes.completed, 2000);

@@ -120,11 +120,25 @@ export function createPostgresQualificationRepository(pool) {
       });
     },
 
+    async getActiveRuleSet() {
+      const { rows: [active] } = await pool.query("SELECT version FROM lead_scoring_rule_sets WHERE status = 'active'");
+      return active;
+    },
+
+    async loadHistoricalLead(leadId) {
+      const { rows: [lead] } = await pool.query(`SELECT l.xmin::text AS version, l.needs, l.urgency,
+        l.budget_amount::double precision AS "budgetAmount", l.budget_currency AS "budgetCurrency",
+        (SELECT m.content FROM conversations c JOIN messages m ON m.conversation_id = c.id
+         WHERE c.lead_id = l.id AND m.role = 'lead' ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS "lastMessage"
+        FROM leads l WHERE l.id = $1`, [leadId]);
+      return lead ?? null;
+    },
+
     async recordQualification(leadId, ruleSetVersion, evaluate, operationId = null) {
       return inTransaction(pool, async (client) => {
         // El mismo lead queda protegido contra un cambio de datos hasta guardar la calificación.
         const { rows: [lead] } = await client.query(
-          `SELECT ${qualificationFacts} FROM leads l WHERE l.id = $1 FOR SHARE OF l`,
+          `SELECT ${qualificationFacts}, l.xmin::text AS version FROM leads l WHERE l.id = $1 FOR SHARE OF l`,
           [leadId],
         );
         if (!lead) return null;
@@ -151,7 +165,7 @@ export function createPostgresQualificationRepository(pool) {
       const { rows } = await pool.query(
         `SELECT ${qualificationColumns} FROM leads l
          LEFT JOIN lead_qualifications q ON q.lead_id = l.id
-         WHERE l.id = $1 AND ${actor?.role === 'vendedor' ? 'EXISTS (SELECT 1 FROM lead_assignments a WHERE a.lead_id = l.id AND a.seller_id = $2)' : '$2::uuid IS NULL'} ORDER BY q.created_at DESC, q.id DESC`,
+         WHERE l.id = $1 AND ${actor?.role === 'vendedor' ? 'EXISTS (SELECT 1 FROM lead_assignments a WHERE a.lead_id = l.id AND a.seller_id = $2 AND a.superseded_at IS NULL)' : '$2::uuid IS NULL'} ORDER BY q.created_at DESC, q.id DESC`,
         [leadId, actor?.role === 'vendedor' ? actor.id : null],
       );
       if (rows.length === 0) return null;

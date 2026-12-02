@@ -36,6 +36,7 @@ export function createAssignmentNotifier(smtpUrl) {
           'Tiene un nuevo interesado en el tablero de Derivación.',
           'Interesado: ' + (message.leadName ?? 'Sin nombre'),
           'Necesidad: ' + (message.needs ?? 'No registrada'),
+          ...(message.conversationSummary ? ['Resumen de la conversación:', message.conversationSummary] : []),
           'Puntaje: ' + message.score + ' · Regla v' + message.ruleSetVersion,
           'Campaña: ' + (message.campaignName ?? 'Sin campaña'),
         ].join('\n'),

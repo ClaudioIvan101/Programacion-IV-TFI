@@ -28,7 +28,7 @@ const publicPhone = z.string().trim().max(40).refine((value) => {
   const digits = value.replace(/\D/g, '').length;
   return digits >= 7 && digits <= 15;
 });
-const publicContact = z.strictObject({
+export const publicContact = z.strictObject({
   name: publicText(120),
   email: z.string().trim().max(254).email().optional(),
   phone: publicPhone.optional(),
@@ -47,6 +47,7 @@ export function createCaptureRouter({
   createForm,
   getFormById,
   createLeadFromForm,
+  startPublicFromForm,
   authenticate = async () => null,
   idempotency = noop,
 }) {
@@ -159,15 +160,16 @@ export function createCaptureRouter({
     res.json({ name });
   }));
 
-  router.post('/public/forms/:id', idempotency, handle(async (req, res) => {
+  router.post('/public/forms/:id', (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }, idempotency, handle(async (req, res) => {
     if (!id.safeParse(req.params.id).success || !query.safeParse(req.query).success) {
       throw new HttpError(400, 'Datos inválidos.');
     }
     const body = validate(req, publicContact);
-    if (!await createLeadFromForm(req.params.id, body)) {
+    const received = startPublicFromForm ? await startPublicFromForm(req.params.id, body) : await createLeadFromForm(req.params.id, body);
+    if (!received) {
       throw new HttpError(409, unavailableForm);
     }
-    res.status(201).json({ received: true });
+    res.status(201).json({ received: true, ...(startPublicFromForm && { conversation: received }) });
   }));
 
   router.get('/forms/:id', protect, handle(async (req, res) => {

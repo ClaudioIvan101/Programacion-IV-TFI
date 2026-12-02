@@ -1,5 +1,13 @@
 # API de LeadQual
 
+## Conversación pública y seguimiento comercial
+
+- `POST /public/forms/:id` devuelve `conversation` con `id`, `token` y `expiresAt`. El token se envía como Bearer a `GET /public/conversations/:id/messages` y `POST /public/conversations/:id/turn`. El POST exige una clave idempotente por mensaje. Solo se devuelven los mensajes de esa conversación y los estados públicos del turno.
+- `POST /public/webhooks/messaging` admite eventos `contact` y `message`, con `X-Messaging-Secret` e `Idempotency-Key`. Requiere el canal `simulated_messaging` habilitado para la captación. Cada mensaje acredita la misma credencial de conversación que se devuelve al captar.
+- `POST /assignments/:id/reassign` recibe `leadId` y `sellerId`. Administrador y supervisor ven el historial completo. El vendedor ve solo sus asignaciones vigentes. La derivación conserva un resumen de hechos y la calificación usada.
+- `GET /reviews` lista las revisiones pendientes. `POST /reviews/:id/resolve` recibe `{ "response": "..." }`; registra el operador, fecha y respuesta visible al lead. Ambas operaciones requieren supervisor o administrador.
+- `GET /metrics/conversions?from=AAAA-MM-DD&to=AAAA-MM-DD&campaignId=UUID` agrupa por campaña, filtra por fecha de captación UTC inclusive y calcula tasas sobre los leads captados en ese período. La campaña es opcional. Las etapas son conversación, calificación aprobada, derivación y primer contacto.
+
 Las rutas de este documento son las de Express. El frontend agrega `/api` en el proxy Nginx. Las rutas internas usan `Authorization: Bearer <JWT de usuario>`. Los identificadores de entidad son UUID salvo `:version`, que es un entero. Los cuerpos JSON tienen un tope de 100 KiB. [Matriz de roles y acceso por recurso](../README.md#seguridad-y-permisos) · [ADR de autenticación](adr/ADR-003-jwt-y-autorizacion.md)
 
 ## Endpoints

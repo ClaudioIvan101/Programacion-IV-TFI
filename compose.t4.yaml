@@ -1,17 +1,22 @@
 # La integración T4 requiere claves locales; el entorno base no las monta.
 services:
   core-api:
-    environment:
+    environment: &t4_environment
       AI_GATEWAY_URL: http://ai-gateway:3100
       SERVICE_JWT_PRIVATE_KEY_FILE: /run/secrets/service_jwt_private
-    secrets:
+    secrets: &t4_private_key
       - source: service_jwt_private
         uid: "1000"
         gid: "1000"
         mode: 0400
-    depends_on:
+    depends_on: &t4_dependency
       ai-gateway:
         condition: service_healthy
+
+  core-worker:
+    environment: *t4_environment
+    secrets: *t4_private_key
+    depends_on: *t4_dependency
 
   ai-gateway:
     environment:

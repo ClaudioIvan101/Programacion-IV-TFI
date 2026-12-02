@@ -23,6 +23,7 @@ from .services.structured_completions import CompletionFailure, ZERO_USAGE, comp
 
 
 PROVIDER_SLOTS = BoundedSemaphore(settings.AI_GATEWAY_MAX_CONCURRENCY)
+BATCH_SLOTS = BoundedSemaphore(max(0, settings.AI_GATEWAY_MAX_CONCURRENCY - 1))
 
 
 def structured_completions(request):
@@ -66,19 +67,26 @@ def structured_completions(request):
         else:
             raise CompletionFailure("SERVICE_UNAVAILABLE", usage=ZERO_USAGE)
         # 3. Pasa el pedido al caso de uso y recibe la respuesta ya validada.
-        if not PROVIDER_SLOTS.acquire(blocking=False):
+        batch = gateway_request.payload["lane"] == "batch"
+        if batch and not BATCH_SLOTS.acquire(blocking=False):
             raise CompletionFailure("RATE_LIMITED", usage=ZERO_USAGE)
         try:
-            response, reported, proposal = complete(
-                gateway_request.payload,
-                deadline_seconds=gateway_request.deadline_at - monotonic(),
-                provider=provider,
-                model=MODEL if use_gemini else "contract-example-not-a-provider",
-                retry_invalid=use_gemini,
-                input_token_limit=gateway_request.input_token_limit,
-            )
+            if not PROVIDER_SLOTS.acquire(blocking=False):
+                raise CompletionFailure("RATE_LIMITED", usage=ZERO_USAGE)
+            try:
+                response, reported, proposal = complete(
+                    gateway_request.payload,
+                    deadline_seconds=gateway_request.deadline_at - monotonic(),
+                    provider=provider,
+                    model=MODEL if use_gemini else "contract-example-not-a-provider",
+                    retry_invalid=use_gemini,
+                    input_token_limit=gateway_request.input_token_limit,
+                )
+            finally:
+                PROVIDER_SLOTS.release()
         finally:
-            PROVIDER_SLOTS.release()
+            if batch:
+                BATCH_SLOTS.release()
         DEFAULT_IDEMPOTENCY_STORE.complete(
             gateway_request.idempotency_key, payload_hash, (response, reported, proposal)
         )

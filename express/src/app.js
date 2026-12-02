@@ -6,6 +6,8 @@ import { createCampaignRouter } from "./routes/campaigns.js";
 import { createUserRouter } from "./routes/users.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createCaptureRouter } from "./routes/capture.js";
+import { createCommercialFollowUpRouter } from './routes/commercialFollowUp.js';
+import { createPublicConversationRouter } from './routes/publicConversation.js';
 import { createLeadRouter } from "./routes/leads.js";
 import { createQualificationRouter } from "./routes/qualification.js";
 import { createReadinessController } from "./controllers/readinessController.js";
@@ -27,6 +29,8 @@ export function createApp({
   auth,
   qualification,
   assignments,
+  publicConversation,
+  commercialFollowUp,
   checkReadiness,
   writeRequestLog,
   idempotencyTransaction,
@@ -62,6 +66,8 @@ export function createApp({
   app.get("/ready", createReadinessController(checkReadiness));
 
   if (capture !== undefined) app.use(createCaptureRouter({ ...capture, authenticate: capture.authenticate ?? authenticateUser, idempotency }));
+  if (commercialFollowUp) app.use(createCommercialFollowUpRouter({ ...commercialFollowUp, authenticate: authenticateUser }));
+  if (publicConversation) app.use(createPublicConversationRouter({ ...publicConversation, idempotency }));
   // Registra las rutas de leads, conversaciones y mensajes en Express.
   if (leads !== undefined) app.use(createLeadRouter({ ...leads, authenticate: leads.authenticate ?? authenticateUser, idempotency, turnIdempotency: externalIdempotency, turnLimit: limits.ai }));
   if (qualification !== undefined) app.use(createQualificationRouter({ ...qualification, authenticate: qualification.authenticate ?? authenticateUser, canAccessLead: qualification.canAccessLead ?? leads?.canAccessLead, idempotency, externalIdempotency, bulkLimit: limits.bulk }));

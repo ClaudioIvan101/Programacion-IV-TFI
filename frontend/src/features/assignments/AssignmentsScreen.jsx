@@ -12,6 +12,8 @@ export function AssignmentsScreen({ accessToken, onUnauthorized, initialLeadId }
   const [options, setOptions] = useState(null);
   const [leadId, setLeadId] = useState(initialLeadId ?? null);
   const [sellerId, setSellerId] = useState(null);
+  const [moving, setMoving] = useState(null);
+  const [replacement, setReplacement] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
@@ -44,6 +46,11 @@ export function AssignmentsScreen({ accessToken, onUnauthorized, initialLeadId }
       setQueue((current) => ({ ...current, assignments: [
         updated, ...current.assignments.filter((row) => row.id !== updated.id),
       ] }));
+      if (action === 'reassign') {
+        setMoving(null);
+        setReplacement(null);
+        setRefresh(value => value + 1);
+      }
       if (action === 'assign') {
         setOptions((current) => ({ ...current, leads: current.leads.filter((lead) => lead.id !== updated.leadId) }));
         setLeadId(null);
@@ -59,7 +66,7 @@ export function AssignmentsScreen({ accessToken, onUnauthorized, initialLeadId }
   const selected = options?.leads.some((lead) => lead.id === leadId) ? leadId : null;
   const assignments = queue?.assignments ?? [];
   const recordedCount = assignments.filter((row) => row.firstContactAt !== null).length;
-  const requestedAssignment = assignments.find((row) => row.leadId === initialLeadId);
+  const requestedAssignment = assignments.find((row) => row.leadId === initialLeadId && !row.supersededAt);
   const noEligibleLeads = options?.leads.length === 0;
   const noActiveSellers = options?.sellers.length === 0;
   const requestedLeadUnavailable = Boolean(options && initialLeadId && !requestedAssignment &&
@@ -120,6 +127,20 @@ export function AssignmentsScreen({ accessToken, onUnauthorized, initialLeadId }
         </Group>
       </Stack>
     </Paper>}
+    {moving && <Paper withBorder p="md" component="form" onSubmit={event => {
+      event.preventDefault();
+      if (replacement) perform('reassign', () => api.reassign(moving.id, { leadId: moving.leadId, sellerId: replacement }));
+    }}>
+      <Stack gap="sm">
+        <Title order={2} size="h4">Reasignar a {moving.leadName ?? 'este interesado'}</Title>
+        <Select label="Nuevo vendedor" value={replacement} onChange={setReplacement}
+          data={options?.sellers.filter(seller => seller.id !== moving.sellerId).map(seller => ({ value: seller.id, label: seller.name })) ?? []} />
+        <Group>
+          <Button type="submit" loading={busy === 'reassign'} disabled={!replacement || Boolean(busy)}>Confirmar reasignación</Button>
+          <Button variant="light" onClick={() => setMoving(null)} disabled={Boolean(busy)}>Cancelar</Button>
+        </Group>
+      </Stack>
+    </Paper>}
     {queue && <Paper className="dashboard-panel" withBorder p="md">
       <Stack gap="sm">
         <Group justify="space-between">
@@ -144,16 +165,19 @@ export function AssignmentsScreen({ accessToken, onUnauthorized, initialLeadId }
                   {row.leadEmail && <Text c="dimmed" size="xs">{row.leadEmail}</Text>}
                   {row.leadPhone && <Text c="dimmed" size="xs">{row.leadPhone}</Text>}
                   <Text c="dimmed" size="xs">{row.campaignName ?? 'Sin campaña'} · {row.score} puntos · v{row.ruleSetVersion}</Text>
-                  {row.needs && <Text c="dimmed" size="xs" lineClamp={2}>{row.needs}</Text>}
+                  {row.conversationSummary && <Text size="xs" style={{ whiteSpace: 'pre-line' }}>{row.conversationSummary}</Text>}
+                  {!row.conversationSummary && row.needs && <Text c="dimmed" size="xs" lineClamp={2}>{row.needs}</Text>}
                 </Table.Td>
-                <Table.Td><Text size="sm">{row.sellerName}</Text><Text c="dimmed" size="xs">{date.format(new Date(row.assignedAt))}</Text></Table.Td>
+                <Table.Td><Text size="sm">{row.sellerName}</Text><Text c="dimmed" size="xs">{date.format(new Date(row.assignedAt))}</Text>{row.supersededAt && <Badge variant="light">Reasignada</Badge>}</Table.Td>
                 <Table.Td><Badge variant="light" color={color}>{status}</Badge><Text c="dimmed" size="xs">{row.attempts} de 3 intentos</Text></Table.Td>
                 <Table.Td>
                   <Text size="sm">{formatResponseTime(row.responseSeconds)}</Text>
                   {row.firstContactAt && <Text c="dimmed" size="xs">{date.format(new Date(row.firstContactAt))}</Text>}
                 </Table.Td>
                 <Table.Td>
-                  {queue.canManage && ['pending', 'failed'].includes(row.notificationStatus) && row.attempts < 3 &&
+                  {queue.canManage && !row.supersededAt && <Button size="compact-sm" variant="subtle" disabled={Boolean(busy)}
+                    onClick={() => { setMoving(row); setReplacement(null); }}>Reasignar</Button>}
+                  {queue.canManage && !row.supersededAt && ['pending', 'failed'].includes(row.notificationStatus) && row.attempts < 3 &&
                     <Button size="compact-sm" variant="light" disabled={Boolean(busy)} loading={busy === row.id}
                       onClick={() => perform(row.id, () => api.retry(row.id))}>Reintentar aviso</Button>}
                   {!queue.canManage && !row.firstContactAt &&

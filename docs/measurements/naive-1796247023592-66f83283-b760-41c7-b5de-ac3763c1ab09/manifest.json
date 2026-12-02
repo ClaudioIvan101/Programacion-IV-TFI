@@ -1,0 +1,121 @@
+{
+  "commit": "82fea3d47b6349f03cf5677792af657c8c042e9e",
+  "scenario": "naive",
+  "fixture": {
+    "experimentId": "block7-stage1-v1",
+    "generatorVersion": 1,
+    "seed": 20261201,
+    "total": 2000,
+    "rulesSha256": "d431b65ab988f0ed3e0006ea9fb50cee2e45752c05d3583caa9efa230c53e152",
+    "protocolSha256": "b55a2764f73c11595d83b9c454bde3fd6dadc2c1a7e015faa0d5a431287e8c27",
+    "datasetSha256": "f43f95005a1bd7728d5d389b66443461566206323536e8d88dec8c8331be677c",
+    "cases": {
+      "qualified": 250,
+      "review": 250,
+      "not-qualified": 250,
+      "missing-budget": 250,
+      "other-currency": 250,
+      "missing-needs": 250,
+      "minimum-boundary": 250,
+      "partial-boundary": 250
+    },
+    "decisions": {
+      "qualified": 500,
+      "review": 750,
+      "not_qualified": 250,
+      "pending": 500
+    }
+  },
+  "runs": [
+    {
+      "repetition": 1,
+      "reportSha256": "80a155d9c446bdde32a4cd54f5a67795c943970c0149dc53b72b503114f95b72"
+    },
+    {
+      "repetition": 2,
+      "reportSha256": "083c5ca94cf8b0b020bd16f0db2af6b93eb9b46ef7d80a7dabda44f8ebd0a137"
+    },
+    {
+      "repetition": 3,
+      "reportSha256": "18b82b089064b50367f1f77cc87fbbbaa8fe1998b8163e0033b9c02f2e9ca3c6"
+    }
+  ],
+  "restoredBeforeEachRun": true,
+  "stage3Measured": true,
+  "summary": {
+    "repetitions": 3,
+    "chatLatencyMs": {
+      "p50": 142,
+      "p95": 509,
+      "p99": 630.72
+    },
+    "httpLatencyMs": {
+      "p50": 4.53,
+      "p95": 249.77,
+      "p99": 553.22
+    },
+    "requestsPerSecond": 1.5,
+    "chatErrorRate": 0,
+    "eventLoopDelayP95Ms": 22.02,
+    "rssPeakMiB": 113.93,
+    "postgresPoolWaitP95Ms": 0.08,
+    "postgresQueryP95Ms": 8.61,
+    "batchDurationMs": 145998,
+    "batchLeadsPerSecond": 13.7
+  },
+  "comparison": {
+    "available": true,
+    "baseline": {
+      "repetitions": 3,
+      "chatLatencyMs": {
+        "p50": 775,
+        "p95": 1900.7,
+        "p99": 2234.71
+      },
+      "httpLatencyMs": {
+        "p50": 67.82,
+        "p95": 951.2,
+        "p99": 1705.13
+      },
+      "requestsPerSecond": 1.5,
+      "chatErrorRate": 0,
+      "eventLoopDelayP95Ms": 20.87,
+      "rssPeakMiB": 79.61,
+      "postgresPoolWaitP95Ms": 0.15,
+      "postgresQueryP95Ms": 76.42,
+      "batchDurationMs": null,
+      "batchLeadsPerSecond": null
+    },
+    "naive": {
+      "repetitions": 3,
+      "chatLatencyMs": {
+        "p50": 142,
+        "p95": 509,
+        "p99": 630.72
+      },
+      "httpLatencyMs": {
+        "p50": 4.53,
+        "p95": 249.77,
+        "p99": 553.22
+      },
+      "requestsPerSecond": 1.5,
+      "chatErrorRate": 0,
+      "eventLoopDelayP95Ms": 22.02,
+      "rssPeakMiB": 113.93,
+      "postgresPoolWaitP95Ms": 0.08,
+      "postgresQueryP95Ms": 8.61,
+      "batchDurationMs": 145998,
+      "batchLeadsPerSecond": 13.7
+    },
+    "delta": {
+      "chatP50Ms": -633,
+      "chatP95Ms": -1391.7,
+      "chatP99Ms": -1603.99,
+      "httpP95Ms": -701.43,
+      "eventLoopDelayP95Ms": 1.15,
+      "rssPeakMiB": 34.32,
+      "postgresPoolWaitP95Ms": -0.07,
+      "postgresQueryP95Ms": -67.81
+    }
+  }
+}

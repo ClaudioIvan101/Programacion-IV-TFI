@@ -22,6 +22,9 @@ import { makeListCampaignForms } from "./domain/capture/listCampaignForms.js";
 import { makeCreateForm } from "./domain/capture/createForm.js";
 import { makeGetFormById } from "./domain/capture/getFormById.js";
 import { createJwtAuthenticator, createJwtIssuer } from "./infra/jwtAuthenticator.js";
+import { createCommercialFollowUpRepository } from './infra/commercialFollowUpRepository.js';
+import { createPublicConversationRepository } from './infra/publicConversationRepository.js';
+import { createSimulatedMessagingAdapter } from './infra/simulatedMessagingAdapter.js';
 import { createPostgresLeadRepository } from "./infra/leadRepository.js";
 import { makeCreateLead } from "./domain/leads/createLead.js";
 import { makeApplyQualificationData } from "./domain/leads/applyQualificationData.js";
@@ -35,75 +38,10 @@ import { createPostgresAssignmentRepository } from "./infra/assignmentRepository
 import { createAssignmentNotifier } from "./infra/assignmentNotifier.js";
 import { createPostgresIdempotencyStore } from "./infra/idempotencyStore.js";
 import { transactionalDatabase, withDatabaseTransaction } from './infra/transaction.js';
-import { readFile } from "node:fs/promises";
+import { createConfiguredAiGateway } from './infra/configuredAiGateway.js';
+import { createRequalificationExtraction } from './services/requalificationExtraction.js';
 
-// Los esquemas T4 se leen del contrato compartido. La misma ruta relativa
-// funciona en local (express/src -> contracts/) y en Docker (/app/src -> /contracts/).
-const schemaDirectory = new URL("../../contracts/schemas/", import.meta.url);
 
-function loadSchema(name) {
-  return readFile(new URL(name, schemaDirectory), "utf8").then(JSON.parse);
-}
-
-/**
- * Arma el turno conversacional solo si el gateway y la clave privada están
- * configurados.
- *
- * Sigue la convención del resto de la composición: sin configuración la
- * operación no existe (el router responde 503); con configuración a medias o
- * inválida el proceso no arranca, para no fingir un asistente que no funciona.
- */
-async function buildConversationTurn({ conversationTurnRepository, aiTurnUsageRepository }) {
-  const baseUrl = process.env.AI_GATEWAY_URL;
-  const privateKeyFile = process.env.SERVICE_JWT_PRIVATE_KEY_FILE;
-  if (!baseUrl && !privateKeyFile) return null;
-  if (!baseUrl || !privateKeyFile) {
-    throw new Error("AI_GATEWAY_URL y SERVICE_JWT_PRIVATE_KEY_FILE deben configurarse juntos.");
-  }
-
-  let origin;
-  try {
-    origin = new URL(baseUrl).origin;
-  } catch {
-    throw new Error("AI_GATEWAY_URL no es una URL válida.");
-  }
-
-  // El emisor lee la clave privada una sola vez y firma un token por llamada.
-  let privateKeyPem;
-  try {
-    privateKeyPem = await readFile(privateKeyFile, "utf8");
-  } catch {
-    // Un despliegue mal provisionado debe fallar con una causa clara, no con ENOENT.
-    throw new Error(
-      "No se pudo leer SERVICE_JWT_PRIVATE_KEY_FILE. Genere el par con scripts/generate-service-jwt-keys.mjs.",
-    );
-  }
-  // Si el turno está deshabilitado no se cargan sus adaptadores ni AJV.
-  const [{ createServiceTokenProvider }, { createAiGatewayClient }] = await Promise.all([
-    import("./infra/serviceJwtIssuer.js"),
-    import("./infra/aiGatewayClient.js"),
-  ]);
-  const getServiceToken = await createServiceTokenProvider({ privateKeyPem });
-
-  const aiGateway = createAiGatewayClient({
-    performanceMetrics,
-    baseUrl,
-    getServiceToken,
-    schemas: {
-      request: await loadSchema("request.schema.json"),
-      response: await loadSchema("response.schema.json"),
-      result: await loadSchema("result.schema.json"),
-      leadData: await loadSchema("lead-data.schema.json"),
-    },
-    // El cliente exige declarar el origen y el entorno para HTTP sin cifrar.
-    httpAuthorization: { origin, environment: process.env.NODE_ENV },
-  });
-
-  return makeRunConversationTurn({ validateCompletion: validateT4Completion,
-    conversationTurnRepository, aiGateway,
-    budget: { repository: aiTurnUsageRepository, limits: parseAiLimits() },
-  });
-}
 
 // Aquí elegimos los adaptadores y conectamos las dependencias.
 export const performanceMetrics = createPerformanceMetrics({ enabled: process.env.PERFORMANCE_METRICS_ENABLED === '1' });
@@ -113,13 +51,27 @@ const campaignRepository = createPostgresCampaignRepository(db);
 const userRepository = createPostgresUserRepository(db);
 const captureRepository = createPostgresCaptureRepository(db);
 const leadRepository = createPostgresLeadRepository(db);
+const publicConversations = createPublicConversationRepository(db, createPostgresLeadRepository);
 const qualificationRepository = createPostgresQualificationRepository(db);
-const conversationTurnRepository = createPostgresConversationTurnRepository(pool);
+const qualification = makeQualificationUseCases({ qualificationRepository });
+const applyQualificationData = makeApplyQualificationData({ qualificationRepository });
+const conversationTurnRepository = createPostgresConversationTurnRepository(db, {
+  transaction: execute => withDatabaseTransaction(db, execute),
+  async qualifyPublic(leadId, context) {
+    await applyQualificationData({ leadId, data: {
+      needs: context.necesidades, urgency: context.urgencia,
+      budgetAmount: context.presupuesto?.monto, budgetCurrency: context.presupuesto?.moneda,
+    } });
+    const active = await qualificationRepository.getActiveRuleSet();
+    if (active) await qualification.qualifyLead(leadId, active.version);
+  },
+});
 const idempotencyStore = createPostgresIdempotencyStore(db);
 // Puede ser null si el gateway de IA no está configurado en este despliegue.
-const runConversationTurn = await buildConversationTurn({
-  conversationTurnRepository,
-  aiTurnUsageRepository: createPostgresAiTurnUsageRepository(pool),
+const aiGateway = await createConfiguredAiGateway(process.env, performanceMetrics);
+const runConversationTurn = aiGateway && makeRunConversationTurn({
+  validateCompletion: validateT4Completion, conversationTurnRepository, aiGateway,
+  budget: { repository: createPostgresAiTurnUsageRepository(pool), limits: parseAiLimits() },
 });
 // La clave HS256 de usuarios se usa solo dentro de Express.
 const secretHex = process.env.JWT_SECRET_HEX;
@@ -154,13 +106,18 @@ export const useCases = {
     runConversationTurn,
     durableTurn: Boolean(runConversationTurn),
   },
+  commercialFollowUp: createCommercialFollowUpRepository(db),
+  publicConversation: {
+    repository: publicConversations, runConversationTurn,
+    messaging: createSimulatedMessagingAdapter({ secret: process.env.MESSAGING_WEBHOOK_SECRET_HEX, register: publicConversations.fromMessaging }),
+  },
   // Los casos de uso de captación comparten el mismo adaptador de persistencia.
   capture: {
     addCampaignChannel: makeAddCampaignChannel({ captureRepository }),
     listCampaignChannels: makeListCampaignChannels({ captureRepository }),
     listCampaignForms: makeListCampaignForms({ captureRepository }),
     listForms: () => captureRepository.listForms(),
-    createLeadFromForm: (id, data) => leadRepository.createLeadFromForm(id, data),
+    startPublicFromForm: publicConversations.fromForm,
     createForm: makeCreateForm({ captureRepository }),
     getFormById: makeGetFormById({ captureRepository }),
     // El JWT identifica al usuario; sus permisos se consultan en la base.
@@ -169,8 +126,10 @@ export const useCases = {
   qualification: {
     // Comparte la identidad JWT de usuarios, sin cambiar permisos de otras rutas.
     authenticate,
-    applyQualificationData: makeApplyQualificationData({ qualificationRepository }),
-    ...makeQualificationUseCases({ qualificationRepository }),
+    applyQualificationData,
+    ...makeQualificationUseCases({
+      qualificationRepository, extractHistorical: createRequalificationExtraction(aiGateway, qualificationRepository),
+    }),
   },
   assignments: {
     authenticate,

@@ -259,7 +259,7 @@ function classifyRequalificationFailure(error) {
   return 'REQUALIFICATION_FAILED';
 }
 
-export function makeQualificationUseCases({ qualificationRepository }) {
+export function makeQualificationUseCases({ qualificationRepository, extractHistorical = null }) {
   return {
     publishRuleSet: async (input) => qualificationRepository.createRuleSet(validateRuleSet(input)),
     listRuleSets: async () => qualificationRepository.listRuleSets(),
@@ -285,7 +285,10 @@ export function makeQualificationUseCases({ qualificationRepository }) {
       // Procesamiento ingenuo y secuencial dentro del proceso de la API, sin cola ni worker.
       for (const leadId of leadIds) {
         try {
-          const qualification = await qualificationRepository.recordQualification(leadId, ruleSetVersion, scoreLead, getOperationId?.(leadId));
+          const operationId = getOperationId?.(leadId);
+          const extract = await extractHistorical?.(leadId, operationId);
+          const evaluate = extract ? (facts, rules) => scoreLead(extract(facts), rules) : scoreLead;
+          const qualification = await qualificationRepository.recordQualification(leadId, ruleSetVersion, evaluate, operationId);
           if (!qualification) {
             failures.push({ leadId, code: 'LEAD_OR_RULE_SET_NOT_FOUND' });
             continue;

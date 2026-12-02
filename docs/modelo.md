@@ -2,6 +2,16 @@
 
 Una **campaña** identifica una iniciativa comercial. Sus canales indican por dónde pueden llegar las consultas y cada formulario puede quedar asociado a una campaña. Un **prospecto** (lead) es la persona que consulta: no necesita una cuenta de usuario ni un origen identificado.
 
+## Acceso público y seguimiento
+
+La migración 015 vincula una credencial pública con una sola conversación y una
+fecha de vencimiento. PostgreSQL conserva el digest en la conversación, y el
+replay idempotente de una captación protegida conserva la respuesta original
+en el almacén interno. `conversation_reviews` registra el mensaje de
+contingencia, el operador que resuelve y la respuesta humana. En
+`lead_assignments`, un índice parcial permite una sola fila vigente por lead y
+`previous_assignment_id` liga cada reasignación con su predecesora.
+
 ## Modelo persistido en PostgreSQL
 
 El diagrama resume relaciones definidas por las migraciones 001–013.

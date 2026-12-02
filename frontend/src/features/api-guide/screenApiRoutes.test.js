@@ -13,6 +13,7 @@ test('the route guide identifies the real client caller on each screen', () => {
   assert.ok(screenApiRoutes.resumen.some(([route]) => route === 'GET /api/assignments'));
   assert.deepEqual(screenApiRoutes.formulario.map(([route]) => route), [
     'GET /api/public/forms/:id', 'POST /api/public/forms/:id',
+    'GET /api/public/conversations/:id/messages', 'POST /api/public/conversations/:id/turn',
   ]);
   assert.ok(!screenApiRoutes.captacion.some(([route]) => route.includes('/public/')));
 });
@@ -22,6 +23,8 @@ test('shows rule publication and applying a score on separate screens', () => {
     'GET /api/lead-scoring-rule-sets',
     'POST /api/lead-scoring-rule-sets',
     'POST /api/lead-scoring-rule-sets/:version/activate',
+    'POST /api/leads/requalification-jobs',
+    'GET /api/leads/requalification-jobs/:jobId',
   ]);
   assert.ok(!screenApiRoutes.calificacion.some(([route]) => route === 'POST /api/lead-scoring-rule-sets'));
   assert.ok(screenApiRoutes.calificacion.some(([route]) => route === 'GET /api/lead-scoring-rule-sets'));

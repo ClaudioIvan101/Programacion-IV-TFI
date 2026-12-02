@@ -234,7 +234,7 @@ export function createPostgresRequalificationQueueRepository(pool) {
           decision = existing.decision;
         } else {
           const { rows: [lead] } = await client.query(
-            `SELECT ${qualificationFacts} FROM leads l WHERE l.id = $1 FOR SHARE OF l`,
+            `SELECT ${qualificationFacts}, l.xmin::text AS version FROM leads l WHERE l.id = $1 FOR SHARE OF l`,
             [leadId],
           );
           if (!lead) {

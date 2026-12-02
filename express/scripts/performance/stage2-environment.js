@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { protocol } from './stage1-experiment.js';
 
 const execute = promisify(execFile);
-export const pythonExecutable = fileURLToPath(new URL('../../../python/.venv/Scripts/python.exe', import.meta.url));
+export const pythonExecutable = process.env.BLOCK7_PYTHON || fileURLToPath(new URL(
+  process.platform === 'win32' ? '../../../python/.venv/Scripts/python.exe' : '../../../python/.venv/bin/python', import.meta.url,
+));
 export const schemaName = protocol.destination.schema;
 const quotedSchema = `"${schemaName}"`;
 

@@ -3,6 +3,9 @@ export const screenApiRoutes = {
     ['POST /api/auth/login', 'Verifica las credenciales y devuelve el token de sesión.', 'auth', 'frontend/src/features/auth/loginApi.js · requestLogin()'],
   ],
   resumen: [
+    ['GET /api/metrics/conversions', 'Consulta conversiones por campaña y período.', 'commercialFollowUp', 'frontend/src/features/dashboard/dashboardApi.js · conversions()'],
+    ['GET /api/reviews', 'Lista las revisiones humanas pendientes.', 'commercialFollowUp', 'frontend/src/features/dashboard/dashboardApi.js · pendingReviews()'],
+    ['POST /api/reviews/:id/resolve', 'Entrega al lead una respuesta humana.', 'commercialFollowUp', 'frontend/src/features/dashboard/dashboardApi.js · resolveReview()'],
     ['GET /api/leads', 'Lista los interesados para calcular el total.', 'leads', 'frontend/src/features/dashboard/dashboardApi.js · listLeads()'],
     ['GET /api/campaigns', 'Relaciona los interesados con sus campañas.', 'campaigns', 'frontend/src/features/capture/captureApi.js · listCampaigns()'],
     ['GET /api/forms', 'Identifica el formulario de origen de cada consulta.', 'capture', 'frontend/src/features/capture/captureApi.js · listAllForms()'],
@@ -41,7 +44,9 @@ export const screenApiRoutes = {
   ],
   formulario: [
     ['GET /api/public/forms/:id', 'Abre un formulario habilitado sin iniciar sesión.', 'capture', 'frontend/src/features/capture/publicCapture.js · load()'],
-    ['POST /api/public/forms/:id', 'Registra una consulta y conserva su origen.', 'capture', 'frontend/src/features/capture/publicCapture.js · submit()'],
+    ['POST /api/public/forms/:id', 'Registra la consulta y abre la conversación.', 'capture', 'frontend/src/features/capture/publicCapture.js · submit()'],
+    ['GET /api/public/conversations/:id/messages', 'Lee el historial autorizado por la credencial pública.', 'publicConversation', 'frontend/src/features/capture/publicCapture.js · messages()'],
+    ['POST /api/public/conversations/:id/turn', 'Envía un turno con credencial pública y clave idempotente.', 'publicConversation', 'frontend/src/features/capture/publicCapture.js · turn()'],
   ],
   calificacion: [
     ['GET /api/leads', 'Carga los interesados que se pueden calificar.', 'leads', 'frontend/src/features/qualification/qualificationApi.js · leads()'],
@@ -58,11 +63,14 @@ export const screenApiRoutes = {
     ['GET /api/lead-scoring-rule-sets', 'Lista las versiones de reglas ya publicadas.', 'qualification', 'frontend/src/features/qualification/qualificationApi.js · ruleSets()'],
     ['POST /api/lead-scoring-rule-sets', 'Publica una nueva versión de las reglas de calificación.', 'qualification', 'frontend/src/features/qualification/qualificationApi.js · publish()'],
     ['POST /api/lead-scoring-rule-sets/:version/activate', 'Activa una versión existente de las reglas de calificación.', 'qualification', 'frontend/src/features/qualification/qualificationApi.js · activateRuleSet()'],
+    ['POST /api/leads/requalification-jobs', 'Encola un lote con la regla activa.', 'qualification', 'frontend/src/features/qualification/qualificationApi.js · enqueueRequalification()'],
+    ['GET /api/leads/requalification-jobs/:jobId', 'Consulta el progreso del lote.', 'qualification', 'frontend/src/features/qualification/qualificationApi.js · requalification()'],
   ],
   derivacion: [
     ['GET /api/assignments', 'Lista las derivaciones visibles para el rol actual.', 'assignments', 'frontend/src/features/assignments/assignmentApi.js · list()'],
     ['GET /api/assignments/options', 'Lista interesados calificados y vendedores activos.', 'assignments', 'frontend/src/features/assignments/assignmentApi.js · options()'],
     ['POST /api/assignments', 'Guarda una derivación y solicita el aviso por correo.', 'assignments', 'frontend/src/features/assignments/assignmentApi.js · create()'],
+    ['POST /api/assignments/:id/reassign', 'Reasigna a un vendedor y conserva el historial.', 'assignments', 'frontend/src/features/assignments/assignmentApi.js · reassign()'],
     ['POST /api/assignments/:id/retry', 'Reintenta un aviso no enviado.', 'assignments', 'frontend/src/features/assignments/assignmentApi.js · retry()'],
     ['POST /api/assignments/:id/first-contact', 'Registra el primer contacto del vendedor asignado.', 'assignments', 'frontend/src/features/assignments/assignmentApi.js · firstContact()'],
   ],

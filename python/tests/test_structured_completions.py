@@ -333,6 +333,34 @@ class StructuredCompletionsTests(SimpleTestCase):
             self.assertNotIn("X-AI-Usage", response)
         call.assert_called_once()
 
+    def test_batch_saturation_reserves_a_live_slot(self):
+        from ai_gateway.services.structured_completions import fake_provider
+        entered = Event()
+        release = Event()
+
+        def blocked(payload, **options):
+            if payload["lane"] == "batch":
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError()
+            return fake_provider(payload, **options)
+
+        live = example("request-partial")
+        batch = {**live, "lane": "batch"}
+        with patch("ai_gateway.views.PROVIDER_SLOTS", BoundedSemaphore(2)), patch(
+            "ai_gateway.views.BATCH_SLOTS", BoundedSemaphore(1)
+        ), patch("ai_gateway.views.fake_provider", side_effect=blocked), ThreadPoolExecutor(max_workers=1) as executor:
+            first = executor.submit(self.post, batch, headers={"Idempotency-Key": "batch-held"})
+            try:
+                self.assertTrue(entered.wait(3))
+                denied = self.post(batch, headers={"Idempotency-Key": "batch-next"})
+                self.assert_error(denied, 429, "RATE_LIMITED")
+                self.assertEqual(self.post(live, headers={"Idempotency-Key": "live-in-reserved-slot"}).status_code, 200)
+            finally:
+                release.set()
+            self.assertEqual(first.result(timeout=5).status_code, 200)
+            self.assertEqual(self.post(batch, headers={"Idempotency-Key": "batch-next"}).status_code, 200)
+
     @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="test-key")
     def test_gemini_429_and_timeout_keep_uncertain_usage_without_retry(self):
         for error, status, code in (

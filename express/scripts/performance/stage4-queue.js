@@ -95,7 +95,7 @@ export async function runQueuedStage4({ env = process.env, mode = 'check' } = {}
           PERFORMANCE_METRICS_ENABLED: '1',
           WORKER_EMIT_METRICS_ON_EXIT: '1',
           WORKER_SHUTDOWN_ON_STDIN_END: '1',
-          REQUALIFICATION_WORKER_CONCURRENCY: env.BLOCK7_WORKER_CONCURRENCY ?? '4',
+          REQUALIFICATION_WORKER_CONCURRENCY: env.BLOCK7_WORKER_CONCURRENCY ?? '2',
         };
         const worker = await startWorkerProcess(workerEnv);
         workers.push(worker);

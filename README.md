@@ -186,7 +186,9 @@ un entorno temporal aislado (`compose.test.yaml`, base `leadqual_test` en `tmpfs
 Las suites por componente también pueden correrse por separado:
 
 - **Express y PostgreSQL (sin Compose).** Apuntando a una instancia PostgreSQL **aislada** cuyo nombre comience con `test_` o termine en `_test`, ejecutar desde `express/` con `RUN_DB_TESTS=1`: `npm run test:all` (o `node --test`). No apuntar pruebas de esquema a la base de desarrollo de Compose.
-- **Worker de recalificación masiva.** La API acepta el trabajo (`POST /leads/requalification-jobs` → `202`) y un proceso separado procesa `requalification_tasks`: ejecutar `npm run worker` desde `express/` (o `docker compose exec -d core-api npm run worker` sobre el entorno Compose).
+- **Conversación pública y mensajería.** Compartí un formulario con el canal habilitado desde Captación. Al enviarlo, el lead puede continuar en la misma pestaña con una credencial propia de siete días. El simulador usa el webhook de la [colección](docs/leadqual-demo.http) y lee el secreto local `MESSAGING_WEBHOOK_SECRET_HEX` generado en `.env` por setup. El simulador envía una clave idempotente por evento y reutiliza la credencial devuelta al captar.
+- **Seguimiento comercial.** En Resumen se muestran las conversiones por cohorte de captación y las revisiones pendientes. En Derivación se consulta el resumen, se reasigna y se conserva el historial.
+- **Worker de recalificación masiva.** La API acepta el trabajo (`POST /leads/requalification-jobs` → `202`) y un proceso separado procesa `requalification_tasks`: `npm run setup` arranca el worker separado con el gateway T4 configurado. El gateway deja un cupo reservado para turnos en vivo y la cola reintenta los fallos transitorios hasta tres intentos. Desde `express/`, `npm run worker` requiere la misma URL y clave de servicio del gateway para procesar lote con IA.
 - **Evaluación comparativa de rendimiento (Bloque 7).** Con PostgreSQL local reservado en `block7_benchmark_test` (`BLOCK7_PGHOST`, `BLOCK7_PGPORT`, `BLOCK7_PGUSER`, `BLOCK7_PGPASSWORD`, `BLOCK7_ALLOW_SCHEMA_RESET='block7-stage1-v1'`), `k6` y `python/.venv`: `node scripts/performance/stage5-compare.js --run` desde `express/`.
 - **Django.** Desde `python/`, ejecutar `python -m pip install -r requirements.txt` y `python -m unittest discover -s tests -v` con Python 3.13.
   y `python -m unittest discover -s tests -v` con Python 3.13.
@@ -253,10 +255,12 @@ el servidor. Cambiar un ID no concede acceso a recursos ajenos.
 | Reglas y calificación: modificar | Sí | No | No | No |
 | Recalificación masiva (ingenua y trabajos en cola) | Sí | No | No | No |
 | Asignaciones: consultar | Todas | Todas | Solo propias | No |
-| Asignar y reintentar avisos | Sí | Sí | No | No |
+| Asignar, reasignar y reintentar avisos | Sí | Sí | No | No |
 | Registrar primer contacto | No | No | Solo asignación propia | No |
 | Usuarios: gestionar | Sí | No | No | No |
 | Consultar/enviar formulario público | Sí | Sí | Sí | Sí |
+| Métricas de conversión y revisión humana | Sí | Sí | No | No |
+| Conversar con credencial pública | Una conversación con credencial propia | Una conversación con credencial propia | Una conversación con credencial propia | Una conversación con credencial propia |
 | Login, salud y disponibilidad | Sí | Sí | Sí | Sí |
 
 Las contraseñas nuevas utilizan Argon2id (19456KiB,2iteraciones,1vía,32bytes y

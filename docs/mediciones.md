@@ -55,6 +55,60 @@
 | Optimizada (cola + worker) | 2 | 1233 / 1840.40 / 2192.42 | 23.56 / 54.46 ms | 81.61 + 57.41 MiB | 142146 ms (14.07 leads/s) | 2000 |
 | Optimizada (cola + worker) | 3 | 1102 / 1966.10 / 2263.36 | 24.97 / 56.43 ms | 82.39 + 57.09 MiB | 148943 ms (13.43 leads/s) | 2000 |
 
+## Etapa 2 · Recalificación con T4
+
+Hipótesis registrada antes de la ejecución. Con 2.000 interesados, el mismo extractor T4 en ambas versiones, dos consumidores de cola y 60 segundos medidos de chat por corrida, la versión con cola completará al menos 1,5 veces más leads por segundo y su p95 de chat quedará dentro del 115 % del p95 ingenuo. Se usarán tres repeticiones por versión, proveedor falso con demoras controladas de 100 ms en live y 50 ms en batch y PostgreSQL 16 aislado.
+
+**Entorno.** Windows 11 x64, compilación 26200, Intel Core i5-10400F, 15,9 GiB de RAM. API, worker, Django falso y k6 en el host. PostgreSQL 16 en Docker, con una base y un esquema reservados en un volumen temporal. Versiones Node.js 22.17.1, Python 3.13.5 y k6 2.4.0. Docker Desktop y servicios locales preexistentes estaban activos. La construcción y verificación Docker de la etapa 2 coincidió con parte de las mediciones. La base del worktree era `82fea3d47b6349f03cf5677792af657c8c042e9e` y la API, el worker y el gateway ya incluían los cambios que se midieron.
+
+Desde la raíz, con Node 22 y k6 en el PATH, dependencias de Express instaladas con `npm ci --prefix express` y las de Python instaladas en `python/.venv`, reproducir en PowerShell con el puerto 55443 disponible.
+
+```powershell
+$env:POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
+$env:BLOCK7_PGHOST = '127.0.0.1'
+$env:BLOCK7_PGPORT = '55443'
+$env:BLOCK7_PGUSER = 'bench'
+$env:BLOCK7_PGPASSWORD = $env:POSTGRES_PASSWORD
+$env:BLOCK7_ALLOW_SCHEMA_RESET = 'block7-stage1-v1'
+$env:BLOCK7_PYTHON = (Resolve-Path .\python\.venv\Scripts\python.exe).Path
+
+docker run --rm -d --name leadqual-stage2-bench --tmpfs /var/lib/postgresql/data -p 127.0.0.1:55443:5432 -e POSTGRES_USER=bench -e POSTGRES_DB=block7_benchmark_test -e POSTGRES_PASSWORD postgres:16
+try {
+  do {
+    docker exec leadqual-stage2-bench pg_isready -U bench -d block7_benchmark_test
+    $ready = $LASTEXITCODE -eq 0
+    if (!$ready) { Start-Sleep -Seconds 2 }
+  } until ($ready)
+  Push-Location express
+  try {
+@'
+import { runNaiveStage3 } from './scripts/performance/stage3-naive.js';
+import { runQueuedStage4 } from './scripts/performance/stage4-queue.js';
+await runNaiveStage3({ mode: 'run' });
+await runQueuedStage4({ mode: 'run' });
+'@ | node --input-type=module -
+    if ($LASTEXITCODE) { throw 'Falló la medición' }
+  } finally { Pop-Location }
+} finally { docker stop leadqual-stage2-bench }
+```
+
+Cada ventana tiene 30 turnos medidos. Cada turno ejecuta las tres peticiones del chat. El throughput HTTP corresponde a esas peticiones, y excluye el sondeo del trabajo. El RSS es un pico por proceso.
+
+| Variante y corrida | Ventana (s) | Chat p50 / p95 / p99 (ms) | Chat (pedidos/s) | Lag API máx. / p99 (ms) | RSS API (MiB) | Worker máx. / p99 / RSS (ms / ms / MiB) | Lote (s / leads/s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ingenua 1 | 60,13 | 142,00 / 155,55 / 158,84 | 1,50 | 34,28 / 24,82 | 105,5 | — | 134,45 / 14,88 |
+| Ingenua 2 | 60,00 | 138,50 / 509,00 / 630,72 | 1,50 | 38,37 / 25,49 | 113,9 | — | 146,00 / 13,70 |
+| Ingenua 3 | 60,00 | 144,00 / 635,60 / 718,64 | 1,50 | 39,98 / 24,99 | 119,4 | — | 146,97 / 13,61 |
+| Cola 1 | 60,00 | 144,50 / 502,40 / 669,84 | 1,50 | 28,08 / 23,27 | 121,5 | 29,66 / 24,36 / 100,5 | 85,09 / 23,51 |
+| Cola 2 | 60,01 | 142,50 / 287,85 / 329,59 | 1,50 | 26,05 / 24,02 | 94,2 | 33,69 / 24,33 / 100,1 | 87,58 / 22,84 |
+| Cola 3 | 60,38 | 159,50 / 715,05 / 1063,64 | 1,49 | 25,40 / 21,45 | 94,3 | 40,40 / 24,22 / 98,5 | 99,01 / 20,20 |
+
+Las seis corridas cerraron con 2.000 calificaciones persistidas y 36 pares de mensajes incluyendo validación previa y calentamiento. Hubo 0 errores inesperados de chat. El worker hizo exactamente 2.000 llamadas T4 por corrida y las colas terminaron en 2.000 intentos, sin reintentos en el escenario medido. Los reintentos ante fallas se ejercitaron en la suite. Se hicieron cero llamadas pagas. Todos los lotes continuaron después del final de la ventana de chat.
+
+La mediana mejoró de **13,70 a 22,84 leads/s (1,67×)** y el p95 mediano pasó de **509,00 a 502,40 ms (−1,3 %)**. Ambos objetivos se cumplieron en la comparación de medianas. La latencia varió entre repeticiones. La primera corrida con cola superó el p95 de la primera ingenua (502,40 frente a 155,55 ms) y el p99 máximo observado subió a 1.063,64 ms. Las cifras describen una máquina compartida con carga de fondo variable y un proveedor determinista, por lo que no acreditan una mejora estable de la latencia de cola.
+
+Los manifiestos, informes y resúmenes k6 están disponibles para la [versión ingenua](measurements/naive-1796247023592-66f83283-b760-41c7-b5de-ac3763c1ab09/manifest.json) y para la [versión con cola](measurements/queued-1796247497807-e1d600b2-0a30-468e-b8ea-af94623229ac/manifest.json). Los JSONL crudos se conservaron localmente.
+
 ## Condición de carrera principal (turnos concurrentes sostenidos >= 30 s)
 
 - **Hipótesis previa:** ante pares simultáneos sobre la misma conversación durante más de 30 segundos (claves distintas que colisionan en `xmin::text` y pares duplicados con la misma `Idempotency-Key`), esperamos latencia HTTP `p95 < 250 ms`, `0` errores `5xx` y exactamente 1 par de mensajes persistido por turno ganador (sin respuestas contradictorias ni duplicadas).

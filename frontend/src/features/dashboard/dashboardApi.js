@@ -40,6 +40,9 @@ export function dashboardApi(token, onUnauthorized, fetcher = fetch) {
   const leadPath = (id) => '/leads/' + encodeURIComponent(id);
   const conversationPath = (id) => '/conversations/' + encodeURIComponent(id);
   return {
+    pendingReviews: signal => request('/reviews', { signal }),
+    resolveReview: (id, response) => request('/reviews/' + encodeURIComponent(id) + '/resolve', { body: { response } }),
+    conversions: ({ from, to, campaignId }, signal) => request('/metrics/conversions?' + new URLSearchParams({ from, to, ...(campaignId && { campaignId }) }), { signal }),
     listLeads: (signal) => request('/leads', { signal }),
     async createLead(body, registrationId = crypto.randomUUID()) {
       const options = { body, registrationId };
