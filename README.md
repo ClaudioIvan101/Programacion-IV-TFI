@@ -9,13 +9,18 @@ Requisitos: Git, Node.js 22 LTS actualizado con npm y Docker Desktop o Docker En
 ```bash
 git clone https://github.com/ClaudioIvan101/Programacion-IV-TFI.git LeadQual
 cd LeadQual
+```
+
+Mientras el PR esté abierto, cambiá a su rama con `git switch ft/correcciones-finales`. Una vez integrada en `main`, el clon ya queda en la rama de entrega. Ejecutá desde la raíz:
+
+```bash
 node --version
 docker compose version
 npm run setup
 npm test
 ```
 
-Ejecutá los comandos en la rama o revisión candidata a corregir. `setup` genera la configuración y las claves locales ignoradas por Git, aplica migraciones 001–015, carga datos ficticios en una base descartable y levanta el worker. Si ya existe `.env`, conserva los valores configurados. El seed conserva las cuentas y campañas existentes. La base de demo debe empezar por `test_` o terminar en `_test`.
+`setup` genera la configuración y las claves locales ignoradas por Git, aplica migraciones 001–015, carga datos ficticios en una base descartable y levanta el worker. Si ya existe `.env`, conserva los valores configurados. El seed conserva las cuentas y campañas existentes. La base de demo debe empezar por `test_` o terminar en `_test`.
 
 | Servicio | Acceso |
 | --- | --- |
@@ -28,7 +33,7 @@ Ejecutá los comandos en la rama o revisión candidata a corregir. `setup` gener
 Comprobación portable de disponibilidad desde la raíz.
 
 ```bash
-node -e "Promise.all([3000,8080].map(port=>fetch('http://127.0.0.1:'+port+(port===8080?'/api/ready':'/ready')))).then(responses=>{console.log(responses.map(r=>r.status));if(responses.some(r=>!r.ok))process.exitCode=1}).catch(()=>{process.exitCode=1})"
+node -e "Promise.all([3000,8080].map(port=>fetch('http://127.0.0.1:'+port+(port===8080?'/api/ready':'/ready')))).then(responses=>{console.log(responses.map(r=>r.status));process.exitCode=responses.every(r=>r.ok)?0:1}).catch(()=>{process.exitCode=1})"
 ```
 
 ### Cuentas de demo y primer administrador
@@ -52,16 +57,16 @@ node scripts/compose-t4.mjs exec core-api npm run admin:create-first
 node scripts/compose-t4.mjs --profile worker up -d --wait core-worker
 ```
 
-Después de iniciar sesión como administrador, creá las cuentas de prueba de supervisor y vendedor desde **Usuarios**. Si vas a usar el webhook en este entorno, generá además `MESSAGING_WEBHOOK_SECRET_HEX` con el mismo comando de aleatoriedad y recreá Express antes de probarlo.
+Después de iniciar sesión como administrador, creá las cuentas de prueba de supervisor y vendedor desde **Usuarios**. Para habilitar el webhook en este entorno, agregá `MESSAGING_WEBHOOK_SECRET_HEX` a `.env` antes de iniciar los servicios. Si Express ya está en ejecución, aplicá el cambio con `node scripts/compose-t4.mjs up -d --wait --force-recreate core-api`.
 
 ### Recorrido para la defensa
 
-1. Como administrador, creá una campaña y habilitá **formulario** y **mensajería simulada**. En **Captación**, creá y compartí el formulario.
-2. En otra pestaña sin sesión de operador, enviá el formulario con datos ficticios. En el chat, indicá que querés comprar, declarando monto y moneda, y después el plazo. Por ejemplo, `Presupuesto: 80000`, `Moneda: USD` y `Plazo: este mes`. Las reglas activas calculan el resultado cuando la conversación reúne los datos exigidos.
+1. Como administrador, publicá una regla activa en **Reglas de puntaje**. Para la demo podés usar un presupuesto mínimo de USD 70.000, 2 puntos por ese criterio y un umbral de 2. Creá una campaña, habilitá **formulario** y **mensajería simulada**, y compartí el formulario desde **Captación**.
+2. Abrí el enlace público en una ventana privada y enviá el formulario con datos ficticios. En el chat, indicá la operación, el presupuesto con su moneda y el plazo. Por ejemplo, `Operación: compra`, `Presupuesto: 80000 USD` y `Plazo: este mes`. Express guarda la calificación automática con la regla activa cuando el turno público queda completo, con monto y moneda resueltos.
 3. En **Derivación**, asigná el lead calificado. Abrí Mailpit y verificá puntaje y resumen. Como supervisor podés reasignarlo a otro vendedor activo. Como vendedor, registrá el primer contacto.
 4. En **Resumen**, elegí la campaña y el período de captación en UTC. Allí aparece también el circuito de revisión humana si falla la IA. Podés detener solo el gateway con `node scripts/compose-t4.mjs stop ai-gateway`, enviar un turno, resolver la revisión y luego arrancar de nuevo con `node scripts/compose-t4.mjs up -d --wait ai-gateway`.
 5. En **Reglas de puntaje**, encolá una recalificación y observá el progreso. Para la demostración masiva, mantené el proveedor falso.
-6. La [colección REST Client](docs/leadqual-demo.http) cubre las rutas HTTP en orden. Configurá las variables del editor `LEADQUAL_DEMO_EMAIL` y `LEADQUAL_DEMO_PASSWORD`. El webhook utiliza el valor local `MESSAGING_WEBHOOK_SECRET_HEX`. La colección documenta qué identificadores copiar de las respuestas. Los casos defensivos se registran en [la bitácora](docs/ataque.md).
+6. La [colección REST Client](docs/leadqual-demo.http) cubre las rutas HTTP en orden. Configurá las variables del editor `LEADQUAL_DEMO_EMAIL` y `LEADQUAL_DEMO_PASSWORD`. El webhook utiliza el valor local `MESSAGING_WEBHOOK_SECRET_HEX`. Para revisión humana, reasignación y métricas, la colección también indica los identificadores, vendedores y fechas que hay que configurar. Los casos defensivos se registran en [la bitácora](docs/ataque.md).
 
 ### Cambiar de proveedor
 
@@ -119,8 +124,6 @@ node scripts/compose-t4.mjs --profile worker down
 - [Mediciones de la carrera y la recalificación](docs/mediciones.md)
 - [Bitácora y regresión defensiva](docs/ataque.md)
 - [Auditoría final](AUDITORIA_FINAL_DEFINITIVA.md)
-
-
 - [Estructura y configuración de Express](express/README.md)
 - [Uso y límites del backend Python](python/README.md)
 - [Controles y verificación de seguridad](express/docs/security.md)
@@ -129,9 +132,7 @@ node scripts/compose-t4.mjs --profile worker down
 
 Un administrador o supervisor puede abrir **Derivación**, seleccionar a un
 interesado con su última calificación aprobada y asignarle un vendedor activo.
-Express guarda la asignación y la versión de la calificación antes de solicitar
-el aviso por SMTP. Cada interesado admite una asignación; repetir la solicitud
-para el mismo vendedor no vuelve a enviar el aviso.
+Express guarda la asignación, la versión de la calificación y el resumen antes de solicitar el aviso por SMTP. Cada interesado tiene como máximo una asignación vigente. Al reasignar, el sistema conserva la anterior en el historial y el nuevo vendedor recibe su propio aviso. Repetir la misma operación no genera otro correo.
 
 En Compose el SMTP se queda en Mailpit: los correos se capturan en
 [http://127.0.0.1:8025](http://127.0.0.1:8025), no se envían a buzones reales.
@@ -143,12 +144,11 @@ Al iniciar sesión como el vendedor asignado, el tablero **Derivación** muestra
 sus interesados y permite registrar el primer contacto una sola vez. El tiempo
 se mide desde la asignación hasta ese registro, no desde la apertura del correo.
 
-Si la imagen anterior responde «Not found» en Captación o Derivación, vuelva
-a compilar ambos servicios y aplique las migraciones de la base:
+Si una imagen anterior responde «Not found» en Captación o Derivación, recompilá los servicios y aplicá las migraciones conservando la configuración T4.
 
 ```bash
-docker compose up -d --build --wait core-api frontend
-docker compose exec -T core-api npm run migrate
+node scripts/compose-t4.mjs up -d --build --wait core-api frontend
+node scripts/compose-t4.mjs exec -T core-api npm run migrate
 ```
 
 Si una red administrada intercepta HTTPS, un PEM de la CA **ya confiable**
@@ -156,8 +156,8 @@ puede pasarse solo a la compilación sin desactivar TLS ni agregarlo al reposito
 
 ```powershell
 $env:LEADQUAL_NPM_CA_FILE = 'C:/ruta/ca-confiable.pem'
-docker compose -f compose.yaml -f compose.local-ca.yaml up -d --build --wait core-api frontend
-docker compose exec -T core-api npm run migrate
+node scripts/compose-t4.mjs -f compose.local-ca.yaml up -d --build --wait core-api frontend
+node scripts/compose-t4.mjs exec -T core-api npm run migrate
 ```
 
 
@@ -176,9 +176,9 @@ el servidor. Cambiar un ID no concede acceso a recursos ajenos.
 | Historial de calificación | Todos | Todos | Solo leads asignados | No |
 | Reglas y calificación: modificar | Sí | No | No | No |
 | Recalificación masiva (ingenua y trabajos en cola) | Sí | No | No | No |
-| Asignaciones: consultar | Todas | Todas | Solo propias | No |
+| Asignaciones: consultar | Vigentes e historial | Vigentes e historial | Solo propias vigentes | No |
 | Asignar, reasignar y reintentar avisos | Sí | Sí | No | No |
-| Registrar primer contacto | No | No | Solo asignación propia | No |
+| Registrar primer contacto | No | No | Solo asignación propia vigente | No |
 | Usuarios: gestionar | Sí | No | No | No |
 | Consultar/enviar formulario público | Sí | Sí | Sí | Sí |
 | Métricas de conversión y revisión humana | Sí | Sí | No | No |
