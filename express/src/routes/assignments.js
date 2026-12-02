@@ -4,6 +4,7 @@ import { HttpError } from '../http/HttpError.js';
 
 const id = z.uuid();
 const body = z.strictObject({ leadId: id, sellerId: id });
+const moveBody = z.strictObject({ sellerId: id, leadId: id });
 const emptyBody = z.strictObject({});
 const managers = ['administrador', 'supervisor'];
 
@@ -56,6 +57,17 @@ export function createAssignmentRouter({ authenticate, list, eligible, assign, r
       existing: 'El interesado ya se derivó a otro vendedor.',
     };
     throw new HttpError(409, conflicts[result.kind]);
+  });
+
+  router.post('/:id/reassign', allow(managers), externalIdempotency, async (req, res) => {
+    if (!req.is('application/json')) throw new HttpError(415, 'El cuerpo debe enviarse como application/json.');
+    const input = moveBody.safeParse(req.body);
+    if (!input.success) throw new HttpError(400, 'Seleccione un interesado y un vendedor.');
+    const result = await assign(res.locals.actor.id, { ...input.data, previousAssignmentId: req.params.id });
+    if (result.kind === 'created') return res.status(201).json(result.row);
+    if (result.kind === 'existing') return res.json(result.row);
+    if (result.kind === 'not_found') throw new HttpError(404, 'No se encontró la derivación.');
+    throw new HttpError(409, 'La derivación cambió, se cerró o el vendedor no está activo.');
   });
 
   router.post('/:id/retry', allow(managers), validateEmptyBody, externalIdempotency, async (req, res) => {

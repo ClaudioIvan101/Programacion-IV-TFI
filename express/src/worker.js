@@ -1,6 +1,6 @@
 import { composeWorker } from './workerComposition.js';
 
-const { worker, pool, recoverNotifications } = composeWorker(process.env);
+const { worker, pool, recoverNotifications } = await composeWorker(process.env);
 let notifications;
 let closing;
 const sweeper = recoverNotifications && setInterval(() => {

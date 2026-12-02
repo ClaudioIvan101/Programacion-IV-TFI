@@ -1,7 +1,7 @@
 # Secuencia de demo local para REST Client. Requiere el entorno T4 y una cuenta
 # administradora de prueba. Configurá LEADQUAL_DEMO_EMAIL y LEADQUAL_DEMO_PASSWORD
 # en el entorno del editor y ejecutá estas solicitudes en orden.
-# Con Gemini, cada turno puede generar consumo. Usá un lead sintético nuevo.
+# Ejecutá npm run setup y AI_GATEWAY_PROVIDER=fake. Usá datos sintéticos nuevos.
 
 @baseUrl = http://127.0.0.1:8080/api
 @email = {{$processEnv LEADQUAL_DEMO_EMAIL}}
@@ -10,6 +10,19 @@
 @leadId = {{register.response.body.$.id}}
 @conversationId = {{conversation.response.body.$.id}}
 @ruleVersion = {{rule.response.body.$.version}}
+@stage2Campaign = {{stage2CreateCampaign.response.body.$.id}}
+@stage2Form = {{stage2CreateForm.response.body.$.id}}
+@stage2Conversation = {{stage2Capture.response.body.$.conversation.id}}
+@stage2Capability = {{stage2Capture.response.body.$.conversation.token}}
+@messageConversation = {{stage2MessageContact.response.body.$.conversation.id}}
+@messageCapability = {{stage2MessageContact.response.body.$.conversation.token}}
+@webhookSecret = {{$processEnv MESSAGING_WEBHOOK_SECRET_HEX}}
+@reviewId = {{$processEnv LEADQUAL_REVIEW_ID}}
+@qualifiedLeadId = {{$processEnv LEADQUAL_QUALIFIED_LEAD_ID}}
+@sellerId = {{$processEnv LEADQUAL_SELLER_ID}}
+@nextSellerId = {{$processEnv LEADQUAL_NEXT_SELLER_ID}}
+@conversionFrom = {{$processEnv LEADQUAL_CONVERSION_FROM}}
+@conversionTo = {{$processEnv LEADQUAL_CONVERSION_TO}}
 
 ### Identificarse
 # @name login
@@ -97,3 +110,123 @@ Content-Type: application/json
 {
   "ruleSetVersion": {{ruleVersion}}
 }
+
+### Etapa 2 · Crear campaña sintética
+# @name stage2CreateCampaign
+POST {{baseUrl}}/campaigns
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"name":"Demo etapa 2 {{$guid}}","objective":"Captación de prueba","status":"active"}
+
+### Habilitar el formulario
+POST {{baseUrl}}/campaigns/{{stage2Campaign}}/channels
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"channel":"form"}
+
+### Habilitar mensajería simulada
+POST {{baseUrl}}/campaigns/{{stage2Campaign}}/channels
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"channel":"simulated_messaging"}
+
+### Crear formulario público
+# @name stage2CreateForm
+POST {{baseUrl}}/forms
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"name":"Consulta pública","campaignId":"{{stage2Campaign}}"}
+
+### Captar e iniciar una conversación sin cuenta
+# @name stage2Capture
+POST {{baseUrl}}/public/forms/{{stage2Form}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{"name":"Lead de prueba","email":"{{$guid}}@example.invalid","needs":"Alquiler"}
+
+### Enviar turno sin cuenta
+POST {{baseUrl}}/public/conversations/{{stage2Conversation}}/turn
+Authorization: Bearer {{stage2Capability}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{"content":"Quiero alquilar. Mi presupuesto es 100000. Lo necesito este mes."}
+
+### Leer únicamente los mensajes de esta conversación
+GET {{baseUrl}}/public/conversations/{{stage2Conversation}}/messages
+Authorization: Bearer {{stage2Capability}}
+
+### Inicio por webhook
+# @name stage2MessageContact
+POST {{baseUrl}}/public/webhooks/messaging
+X-Messaging-Secret: {{webhookSecret}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{"type":"contact","campaignId":"{{stage2Campaign}}","contact":{"name":"Lead de mensajería","email":"{{$guid}}@example.invalid"}}
+
+### Continuación por webhook
+POST {{baseUrl}}/public/webhooks/messaging
+X-Messaging-Secret: {{webhookSecret}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{"type":"message","conversationId":"{{messageConversation}}","token":"{{messageCapability}}","content":"Quiero comprar."}
+
+### Inspeccionar la propuesta minimizada y los hechos aceptados como administrador
+GET {{baseUrl}}/conversations/{{stage2Conversation}}/messages
+Authorization: Bearer {{token}}
+
+### Consultar la cola de revisión después de un fallo del proveedor falso
+GET {{baseUrl}}/reviews
+Authorization: Bearer {{token}}
+
+### Responder y resolver una revisión. Tomá LEADQUAL_REVIEW_ID de la respuesta anterior.
+POST {{baseUrl}}/reviews/{{reviewId}}/resolve
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"response":"Un operador puede ayudarte a coordinar una visita."}
+
+### Derivar un lead ya calificado a un vendedor activo
+# @name stage2Assignment
+POST {{baseUrl}}/assignments
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{"leadId":"{{qualifiedLeadId}}","sellerId":"{{sellerId}}"}
+
+### Reasignar al otro vendedor activo
+POST {{baseUrl}}/assignments/{{stage2Assignment.response.body.$.id}}/reassign
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{"leadId":"{{qualifiedLeadId}}","sellerId":"{{nextSellerId}}"}
+
+### Ver historial de derivaciones como supervisor o administrador
+GET {{baseUrl}}/assignments
+Authorization: Bearer {{token}}
+
+### Conversión de la cohorte por período y campaña
+GET {{baseUrl}}/metrics/conversions?from={{conversionFrom}}&to={{conversionTo}}&campaignId={{stage2Campaign}}
+Authorization: Bearer {{token}}
+
+### Encolar una recalificación de la versión publicada
+# @name stage2Queued
+POST {{baseUrl}}/leads/requalification-jobs
+Authorization: Bearer {{token}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{"ruleSetVersion":{{ruleVersion}}}
+
+### Consultar progreso y resultado de la cola
+GET {{baseUrl}}/leads/requalification-jobs/{{stage2Queued.response.body.$.id}}
+Authorization: Bearer {{token}}

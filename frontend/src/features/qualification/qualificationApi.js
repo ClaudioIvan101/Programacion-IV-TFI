@@ -57,10 +57,10 @@ export function ruleSetData(threshold, pointsByType, currency, minimumAmount) {
 }
 
 export function qualificationApi(token, onUnauthorized, fetcher = fetch) {
-  async function request(path, { method = 'GET', body, signal } = {}) {
+  async function request(path, { method = 'GET', body, signal, key } = {}) {
     const response = await fetcher('/api' + path, {
       method,
-      headers: { Authorization: 'Bearer ' + token, ...(body && { 'Content-Type': 'application/json' }) },
+      headers: { Authorization: 'Bearer ' + token, ...(body && { 'Content-Type': 'application/json' }), ...(key && { 'Idempotency-Key': key }) },
       body: body && JSON.stringify(body),
       signal,
     });
@@ -91,6 +91,10 @@ export function qualificationApi(token, onUnauthorized, fetcher = fetch) {
     ),
     publish: (body) => request('/lead-scoring-rule-sets', { method: 'POST', body }),
     activateRuleSet: (version) => request('/lead-scoring-rule-sets/' + encodeURIComponent(version) + '/activate', { method: 'POST' }),
+    enqueueRequalification: (ruleSetVersion, key) => request('/leads/requalification-jobs', {
+      method: 'POST', body: { ruleSetVersion }, key,
+    }),
+    requalification: (jobId, signal) => request('/leads/requalification-jobs/' + encodeURIComponent(jobId), { signal }),
     qualify: (id, ruleSetVersion) => request(leadPath(id) + '/qualifications', {
       method: 'POST', body: { ruleSetVersion },
     }),

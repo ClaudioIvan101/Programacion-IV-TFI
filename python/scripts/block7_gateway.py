@@ -22,10 +22,11 @@ def main():
     original = views.fake_provider
 
     def controlled(payload, *, timeout, retry):
-        if timeout <= 0.1:
+        latency = 0.05 if payload['lane'] == 'batch' else 0.1
+        if timeout <= latency:
             raise TimeoutError()
-        sleep(0.1)
-        return original(payload, timeout=timeout - 0.1, retry=retry)
+        sleep(latency)
+        return original(payload, timeout=timeout - latency, retry=retry)
 
     views.fake_provider = controlled
 

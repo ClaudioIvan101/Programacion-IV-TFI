@@ -1,5 +1,6 @@
 import { Alert, Button, Loader, Paper, Stack, Text, Textarea, TextInput, Title } from '@mantine/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { PublicConversation } from './PublicConversation.jsx';
 import { publicCapture } from './publicCapture.js';
 import { isValidEmail, isValidPhone } from '../chat/leadContact.js';
 import { ApiRouteGuide } from '../api-guide/ApiRouteGuide.jsx';
@@ -11,7 +12,15 @@ export function PublicForm({ formId }) {
   const [form, setForm] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [submitError, setSubmitError] = useState('');
+  const sessionKey = 'leadqual-public:' + formId;
+  const [conversation, setConversation] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(sessionKey));
+      return saved?.expiresAt && Date.parse(saved.expiresAt) > Date.now() ? saved : null;
+    } catch { return null; }
+  });
   const [sent, setSent] = useState(false);
+  const operation = useRef(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -27,7 +36,7 @@ export function PublicForm({ formId }) {
 
   async function submit(event) {
     event.preventDefault();
-    if (busy || sent) return;
+    if (busy || sent || conversation) return;
     const fields = Object.fromEntries(new FormData(event.currentTarget));
     const name = String(fields.name ?? '').trim();
     const email = String(fields.email ?? '').trim();
@@ -51,7 +60,13 @@ export function PublicForm({ formId }) {
     setBusy(true);
     setSubmitError('');
     try {
-      await api.submit(fields);
+      const serialized = JSON.stringify(fields);
+      if (operation.current?.serialized !== serialized) operation.current = { serialized, key: crypto.randomUUID() };
+      const opened = await api.submit(fields, operation.current.key);
+      if (opened) {
+        setConversation(opened);
+        try { sessionStorage.setItem(sessionKey, JSON.stringify(opened)); } catch { /* storage may be disabled */ }
+      }
       setSent(true);
     } catch (error) {
       setSubmitError(error.message);
@@ -71,8 +86,9 @@ export function PublicForm({ formId }) {
         {!form && (loadError || !api
           ? <Alert color="red" role="alert">{loadError || 'El enlace no es válido.'}</Alert>
           : <Loader size="sm" aria-label="Cargando formulario" />)}
-        {sent && <Alert color="green" role="status" title="Consulta recibida">Gracias por enviar sus datos.</Alert>}
-        {form && !sent && <form onSubmit={submit}>
+        {conversation && <PublicConversation conversation={conversation} />}
+        {sent && !conversation && <Alert color="green" role="status" title="Consulta recibida">Gracias por enviar sus datos.</Alert>}
+        {form && !sent && !conversation && <form onSubmit={submit}>
           <Stack gap="sm">
             <TextInput name="name" label="Nombre" autoComplete="name" required maxLength={120} />
             <TextInput name="email" label="Correo electrónico" type="email" autoComplete="email" maxLength={254} />

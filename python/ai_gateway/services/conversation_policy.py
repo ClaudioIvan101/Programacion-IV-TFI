@@ -191,6 +191,20 @@ def project_response(payload, proposal):
     }
 
 
+def proposal_record(proposal):
+    """Conserva hechos comerciales acotados y marca los demás valores sensibles."""
+    return {
+        "contacto": None if proposal["contacto"] is None else "redacted",
+        "necesidades": _audit_catalog_value(proposal["necesidades"], OPERATIONS),
+        "presupuesto": proposal["presupuesto"],
+        "urgencia": _audit_catalog_value(proposal["urgencia"], TERMS),
+    }
+
+
+def _audit_catalog_value(value, catalog):
+    return None if value is None else catalog.get(_normalized(value), "redacted")
+
+
 def proposal_summary(proposal, accepted):
     """Estados en orden T4 para auditoría interna, sin copiar ningún valor del modelo."""
     states = []

@@ -5,7 +5,7 @@ from time import monotonic
 
 from ..infra.fake_provider import fake_completion
 from ..validators.t4 import RESPONSE_VALIDATOR
-from .conversation_policy import declared_facts, project_response, proposal_summary
+from .conversation_policy import declared_facts, project_response, proposal_record, proposal_summary
 
 
 ZERO_USAGE = {"input_tokens": 0, "output_tokens": 0}
@@ -92,7 +92,8 @@ def complete(payload, *, deadline_seconds, provider, model, retry_invalid=False,
             }
             if not RESPONSE_VALIDATOR.is_valid(result):
                 raise failure("INTERNAL_ERROR")
-            return result, usage if measured else None, proposal_summary(proposal, projected["extracted_data"])
+            return (result, usage if measured else None,
+                    proposal_summary(proposal, projected["extracted_data"]), proposal_record(proposal))
 
     if monotonic() - started > deadline_seconds:
         raise failure("DEADLINE_EXCEEDED")

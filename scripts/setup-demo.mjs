@@ -27,6 +27,11 @@ if (!env.JWT_SECRET_HEX) {
   const line = 'JWT_SECRET_HEX=' + randomBytes(32).toString('hex');
   config = /^JWT_SECRET_HEX=.*$/m.test(config) ? config.replace(/^JWT_SECRET_HEX=.*$/m, line) : config + '\n' + line + '\n';
 }
+if (!env.MESSAGING_WEBHOOK_SECRET_HEX) {
+  const line = 'MESSAGING_WEBHOOK_SECRET_HEX=' + randomBytes(32).toString('hex');
+  config = /^MESSAGING_WEBHOOK_SECRET_HEX=.*$/m.test(config)
+    ? config.replace(/^MESSAGING_WEBHOOK_SECRET_HEX=.*$/m, line) : config + '\n' + line + '\n';
+}
 if (config !== original) writeFileSync('.env', config);
 
 if (!existsSync('secrets/service-jwt-private.pem') || !existsSync('secrets/service-jwt-public.pem')) {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { scoreLead, InvalidRuleSetError } from '../domain/leads/qualifyLead.js';
 
-export const DEFAULT_WORKER_CONCURRENCY = 4;
+export const DEFAULT_WORKER_CONCURRENCY = 2;
 export const DEFAULT_POLL_INTERVAL_MS = 50;
 export const DEFAULT_LEASE_MS = 30_000;
 export const DEFAULT_RETRY_BACKOFF_MS = Object.freeze([250, 1000]);
@@ -57,6 +57,7 @@ export function createRequalificationWorker({
   performanceMetrics,
   evaluate = scoreLead,
   executeTask,
+  extractHistorical,
   nowMs = () => performance.now(),
   onTaskError,
 } = {}) {
@@ -85,6 +86,8 @@ export function createRequalificationWorker({
 
     const started = nowMs();
     try {
+      const extract = !executeTask && await extractHistorical?.(task.leadId, task.operationId);
+      const evaluateTask = extract ? (facts, rules) => evaluate(extract(facts), rules) : evaluate;
       const completion = executeTask
         ? await executeTask(task, evaluate)
         : await queueRepository.completeTaskWithQualification({
@@ -94,7 +97,7 @@ export function createRequalificationWorker({
           ruleSetVersion: task.ruleSetVersion,
           operationId: task.operationId,
           leaseOwner: workerId,
-        }, evaluate);
+        }, evaluateTask);
 
       performanceMetrics?.recordDuration('taskDuration', Math.max(0, nowMs() - started));
       if (completion?.kind === 'stale_lease') {

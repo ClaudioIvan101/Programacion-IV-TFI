@@ -18,6 +18,23 @@ export class AiGatewayError extends Error {
 const uuid = z.string().uuid();
 const proposalFields = ['contacto', 'necesidades', 'presupuesto', 'urgencia'];
 const proposalStates = new Set(['omitted', 'matched', 'redacted']);
+const proposalRecord = z.strictObject({
+  contacto: z.literal('redacted').nullable(),
+  necesidades: z.enum(['Compra', 'Venta', 'Alquiler', 'Asesoramiento inmobiliario', 'redacted']).nullable(),
+  presupuesto: z.strictObject({
+    monto: z.number().min(0).max(1_000_000_000_000),
+    moneda: z.enum(['ARS', 'USD']).nullable(),
+  }).nullable(),
+  urgencia: z.enum(['Hoy', 'Esta semana', 'Este mes', 'Próximo mes', 'Sin urgencia', 'redacted']).nullable(),
+});
+
+function decodeProposalRecord(header) {
+  if (!header || !/^[A-Za-z0-9_-]{1,512}$/.test(header)) return undefined;
+  try {
+    const json = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(header, 'base64url'));
+    return proposalRecord.safeParse(JSON.parse(json)).data;
+  } catch { return undefined; }
+}
 
 // Los esquemas se suministran desde una fuente confiable en composición.
 // No se descargan referencias ni se mantiene una copia paralela en Zod.
@@ -126,7 +143,8 @@ export function createAiGatewayClient({ baseUrl, getServiceToken, schemas, fetch
         if (onProposal && response.headers.get('x-request-id') === requestId) {
           const states = response.headers.get('x-ai-proposal')?.split(',');
           if (states?.length === proposalFields.length && states.every((state) => proposalStates.has(state))) {
-            onProposal(Object.fromEntries(proposalFields.map((field, index) => [field, states[index]])));
+            onProposal(Object.fromEntries(proposalFields.map((field, index) => [field, states[index]])),
+              decodeProposalRecord(response.headers.get('x-ai-proposal-record')));
           }
         }
         return data;

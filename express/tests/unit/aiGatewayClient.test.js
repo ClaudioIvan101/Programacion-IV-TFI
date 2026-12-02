@@ -43,24 +43,28 @@ test('envía solicitud y cabeceras T4 y acepta la respuesta válida', async (t) 
   assert.deepEqual(seen.body, request);
 });
 
-test('solo acepta estados de propuesta permitidos en una respuesta T4 correlacionada', async (t) => {
+test('solo acepta estados y hechos de propuesta permitidos en una respuesta T4 correlacionada', async (t) => {
+  const record = { contacto: 'redacted', necesidades: 'Alquiler', presupuesto: { monto: 20, moneda: 'USD' }, urgencia: null };
+  const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
   const cases = [
-    [requestId, 'redacted,matched,omitted,matched', validResponse],
+    [requestId, 'redacted,matched,omitted,matched', validResponse, encode(record)],
+    [requestId, 'redacted,matched,omitted,matched', validResponse, encode({ ...record, contacto: 'private@example.invalid' })],
     [requestId, 'redacted,matched,test-private@example.invalid,matched', validResponse],
     [requestId, 'omitted,matched,omitted,matched,omitted', validResponse],
     ['other-request', 'redacted,matched,omitted,matched', validResponse],
     [requestId, 'redacted,matched,omitted,matched', { ...validResponse, invalid: true }],
   ];
   const client = await setup(t, (req, res) => {
-    const [correlationId, proposal, body] = cases.shift();
-    res.writeHead(200, { 'content-type': 'application/json', 'x-request-id': correlationId, 'x-ai-proposal': proposal });
+    const [correlationId, proposal, body, rawRecord] = cases.shift();
+    res.writeHead(200, { 'content-type': 'application/json', 'x-request-id': correlationId, 'x-ai-proposal': proposal, ...(rawRecord && { 'x-ai-proposal-record': rawRecord }) });
     res.end(JSON.stringify(body));
   });
   const proposals = [];
-  const completion = () => client.structuredCompletion(request, { ...metadata(), onProposal: (value) => proposals.push(value) });
-  for (let index = 0; index < 4; index++) assert.deepEqual(await completion(), validResponse);
+  const completion = () => client.structuredCompletion(request, { ...metadata(), onProposal: (value, auditRecord) => proposals.push([value, auditRecord]) });
+  for (let index = 0; index < 5; index++) assert.deepEqual(await completion(), validResponse);
   await assert.rejects(completion(), expectCode('INVALID_RESPONSE'));
-  assert.deepEqual(proposals, [{ contacto: 'redacted', necesidades: 'matched', presupuesto: 'omitted', urgencia: 'matched' }]);
+  const states = { contacto: 'redacted', necesidades: 'matched', presupuesto: 'omitted', urgencia: 'matched' };
+  assert.deepEqual(proposals, [[states, record], [states, undefined]]);
 });
 
 for (const status of [400, 500]) {

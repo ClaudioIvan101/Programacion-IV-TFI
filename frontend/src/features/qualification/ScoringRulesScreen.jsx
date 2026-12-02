@@ -3,6 +3,7 @@ import {
   Alert, Button, Group, Loader, Modal, NumberInput, Paper, Select, SimpleGrid, Stack, Text, TextInput, Title,
 } from '@mantine/core';
 import { leadRoute } from '../workspace/workspaceRoute.js';
+import { RequalificationJob } from './RequalificationJob.jsx';
 import { qualificationApi } from './qualificationApi.js';
 import {
   DEFAULT_RULE_DRAFT, editorStateToPayload, getRuleDistribution, mergeRuleSets, ruleSetToEditorState,
@@ -209,6 +210,8 @@ export function ScoringRulesScreen({ accessToken, onUnauthorized, initialLeadId,
       {error && <Alert color="red" role="alert">{error}</Alert>}
       {listError && <Alert color="yellow" role="status">{listError}</Alert>}
       {notice && <Alert color="green" role="status">{notice}</Alert>}
+
+      <RequalificationJob api={api} version={allRules.find(rule => rule.status === 'active')?.version} />
 
       {/* Encabezado y Versionado */}
       <Paper className="rules-card" withBorder>

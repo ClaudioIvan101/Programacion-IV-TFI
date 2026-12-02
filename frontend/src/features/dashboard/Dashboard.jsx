@@ -5,6 +5,7 @@ import { createCaptureApi, listAllCampaigns } from '../capture/captureApi.js';
 import { leadRoute } from '../workspace/workspaceRoute.js';
 import { LeadRegistration } from '../chat/LeadRegistration.jsx';
 import { campaignDistribution, filterDashboardLeads, relativeScoreWidth } from './dashboardView.js';
+import { CommercialFollowUp } from './CommercialFollowUp.jsx';
 import { dashboardApi, leadLabel, loadLeadOverview } from './dashboardApi.js';
 import './dashboard.css';
 
@@ -71,7 +72,7 @@ export function Dashboard({ accessToken, onUnauthorized }) {
   const maxCampaignVolume = Math.max(...distribution.map(({ count }) => count), 1);
   const maxScore = allLeads.reduce((max, { score }) => Number.isFinite(score) ? Math.max(max, score) : max, 0);
   const counts = overview?.counts;
-  const assignedByLead = new Map(handoff?.assignments.map((row) => [row.leadId, row]));
+  const assignedByLead = new Map(handoff?.assignments.filter(row => !row.supersededAt).map((row) => [row.leadId, row]));
 
   return <Stack gap="lg" component="section" aria-labelledby="dashboard-title">
     <Group justify="space-between" align="end">
@@ -97,6 +98,7 @@ export function Dashboard({ accessToken, onUnauthorized }) {
         <Text className="dashboard-count-value" fw={700}>{count ?? '—'}</Text>
       </Paper>)}
     </div>
+    {handoff?.canManage && <CommercialFollowUp api={api} campaignId={campaign === 'all' ? null : campaign} revision={revision} />}
     {counts?.qualified === null && <Alert color="yellow" role="status">No se pudieron consultar todas las calificaciones. El total de interesados sigue disponible.</Alert>}
     <Paper className="dashboard-panel dashboard-distribution" withBorder>
       <Title order={2} size="h4">Distribución por campaña</Title>

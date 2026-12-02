@@ -163,6 +163,7 @@ test('el historial conserva la propuesta redactada y los datos aceptados incluso
   const { repository, first, pool } = await fixture(t);
   const presupuesto = { monto: 80000, moneda: null };
   const proposal = { contacto: 'redacted', necesidades: 'matched', presupuesto: 'omitted', urgencia: 'omitted' };
+  const reviewable = { contacto: 'redacted', necesidades: 'Compra', presupuesto: null, urgencia: null };
   let calls = 0;
   const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: createPostgresConversationTurnRepository(pool),
@@ -170,7 +171,7 @@ test('el historial conserva la propuesta redactada y los datos aceptados incluso
       async structuredCompletion(_, { onUsage, onProposal }) {
         calls++;
         onUsage({ inputTokens: 7, outputTokens: 2 });
-        onProposal(proposal);
+        onProposal(proposal, reviewable);
         return {
           data: {
             assistant_message: '¿Tu presupuesto está en pesos argentinos o en dólares?',
@@ -187,6 +188,7 @@ test('el historial conserva la propuesta redactada y los datos aceptados incluso
   const result = await run(input);
   assert.deepEqual(result.aiAudit, {
     proposal: { ...proposal, freeText: 'redacted' },
+    reviewableProposal: reviewable,
     acceptedData: { necesidades: 'Compra', presupuesto, urgencia: null },
   });
   assert.deepEqual(result.context.presupuesto, presupuesto);

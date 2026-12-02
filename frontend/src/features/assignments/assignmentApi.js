@@ -19,6 +19,7 @@ export function assignmentApi(accessToken, onUnauthorized, fetchImpl = fetch) {
     list: (signal) => request('', { signal }),
     options: (signal) => request('/options', { signal }),
     create: (body) => request('', { method: 'POST', body }),
+    reassign: (id, body) => request('/' + encodeURIComponent(id) + '/reassign', { method: 'POST', body }),
     retry: (id) => request('/' + encodeURIComponent(id) + '/retry', { method: 'POST' }),
     firstContact: (id) => request('/' + encodeURIComponent(id) + '/first-contact', { method: 'POST' }),
   };

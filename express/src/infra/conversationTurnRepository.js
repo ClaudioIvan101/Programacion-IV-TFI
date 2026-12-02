@@ -7,7 +7,7 @@ const leadFacts = `l.name, l.email, l.phone, l.needs,
 
 const conversationColumns = 'c.id, c.lead_id AS "leadId", c.context, c.xmin::text AS version';
 
-export function createPostgresConversationTurnRepository(pool) {
+export function createPostgresConversationTurnRepository(pool, { transaction = execute => inTransaction(pool, execute), qualifyPublic } = {}) {
   return {
     async loadTurn(conversationId, { maxMessages = 40 } = {}) {
       // La conversación trae su contexto y los datos del lead para poder
@@ -43,13 +43,20 @@ export function createPostgresConversationTurnRepository(pool) {
       // así que sin separarlas el orden del historial quedaría ambiguo.
       const assistantAt = new Date(turnAt.getTime() + 1);
 
-      return inTransaction(pool, async (client) => {
+      return transaction(async transactionClient => {
+        const client = transactionClient ?? pool;
+        const shouldQualify = qualifyPublic && !turnResult.humanReviewRequired
+          && turnResult.missingFields?.length === 0 && !turnResult.needsBudgetCurrencyClarification;
+        if (shouldQualify) {
+          await client.query(`SELECT l.id FROM leads l JOIN conversations c ON c.lead_id = l.id
+            WHERE c.id = $1 AND c.public_token_hash IS NOT NULL FOR UPDATE OF l`, [conversationId]);
+        }
         // xmin cambia si otro turno guarda primero. Solo se bloquea la fila durante
         // la escritura, nunca mientras se espera al gateway.
         const { rows: [updated] } = await client.query(
           `UPDATE conversations SET context = $2::jsonb
            WHERE id = $1 AND xmin::text = $3
-           RETURNING context`,
+           RETURNING context, lead_id, public_token_hash IS NOT NULL AS public_access`,
           [conversationId, context === null ? null : JSON.stringify(context), version],
         );
         if (!updated) return null;
@@ -67,6 +74,13 @@ export function createPostgresConversationTurnRepository(pool) {
           [conversationId, assistantContent, assistantAt, JSON.stringify(turnResult)],
         );
 
+        if (turnResult.humanReviewRequired) {
+          await client.query(
+            'INSERT INTO conversation_reviews (assistant_message_id, conversation_id) VALUES ($1, $2)',
+            [assistantMessage.id, conversationId],
+          );
+        }
+
         if (usageId) {
           const { rowCount } = await client.query(
             `UPDATE ai_turn_usage SET assistant_message_id = $2, dispatch_expires_at = NULL
@@ -75,6 +89,9 @@ export function createPostgresConversationTurnRepository(pool) {
             [usageId, assistantMessage.id, conversationId, dispatchToken ?? null],
           );
           if (rowCount !== 1) throw new Error('La reserva de IA no corresponde al turno.');
+        }
+        if (shouldQualify && updated.public_access) {
+          await qualifyPublic(updated.lead_id, context);
         }
         return {
           leadMessage,
