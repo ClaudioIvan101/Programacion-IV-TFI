@@ -1,3 +1,4 @@
+import { assertHttpError } from '../helpers/assertHttpError.js';
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -54,10 +55,7 @@ test("Un identificador inválido responde 400", async () => {
 test("Una campaña inexistente responde 404", async () => {
   const response = await fetch(`${baseUrl}/campaigns/${missingId}`);
 
-  assert.equal(response.status, 404);
-  assert.deepEqual(await response.json(), {
-    error: "Campaña no encontrada.",
-  });
+  await assertHttpError(response, 404, "NOT_FOUND", "Campaña no encontrada.");
 });
 
 test("La consulta rechaza parámetros adicionales", async () => {

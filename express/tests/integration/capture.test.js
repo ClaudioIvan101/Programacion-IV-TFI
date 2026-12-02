@@ -1,3 +1,4 @@
+import { assertHttpError } from '../helpers/assertHttpError.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SignJWT } from 'jose';
@@ -82,8 +83,7 @@ test('formulario público muestra solo su nombre y registra contacto sin aceptar
   const form = `${base}/public/forms/${id}`;
   assert.deepEqual(await (await fetch(form)).json(), { name: 'Alquileres' });
   const blocked = await fetch(`${base}/public/forms/${unavailable}`);
-  assert.equal(blocked.status, 409);
-  assert.deepEqual(await blocked.json(), { error: 'El formulario no está habilitado para recibir consultas.' });
+  await assertHttpError(blocked, 409, 'CONFLICT', 'El formulario no está habilitado para recibir consultas.');
   assert.equal((await fetch(`${base}/public/forms/00000000-0000-4000-8000-000000000000`)).status, 404);
   assert.equal((await fetch(`${base}/forms`)).status, 401);
   assert.deepEqual(await (await fetch(`${base}/forms`, {
@@ -154,7 +154,7 @@ test('captación verifica JWT y consulta el rol y estado actuales', async (t) =>
   lookupFailed = true;
   const failure = await get(token);
   assert.equal(failure.status, 500);
-  assert.deepEqual(await failure.json(), { error: 'Internal server error' });
+  await assertHttpError(failure, 500, 'INTERNAL_ERROR', 'Internal server error');
 });
 
 test('captación deniega sin clave y rechaza una clave inválida', async () => {

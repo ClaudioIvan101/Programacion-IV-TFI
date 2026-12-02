@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 import threading
+from time import monotonic
 
 
 def hash_payload(payload):
@@ -41,13 +42,20 @@ class IdempotencyStore:
 
     def begin(self, key, payload_hash, *, timeout_seconds):
         """Adquiere la clave o devuelve un resultado guardado/conflicto."""
+        expires_at = monotonic() + timeout_seconds
         while True:
             with self._lock:
+                if monotonic() >= expires_at:
+                    return "timeout", None
                 existing = self._entries.get(key)
                 if existing is None:
+                    if len(self._entries) >= self._max_entries:
+                        oldest = next((stored_key for stored_key, entry in self._entries.items()
+                                       if entry.status == "completed"), None)
+                        if oldest is None:
+                            return "saturated", None
+                        del self._entries[oldest]
                     self._entries[key] = _Entry(payload_hash=payload_hash)
-                    while len(self._entries) > self._max_entries:
-                        self._entries.popitem(last=False)
                     return "acquired", None
 
                 if existing.payload_hash != payload_hash:
@@ -59,8 +67,7 @@ class IdempotencyStore:
 
                 wait_event = existing.event
 
-            # Esperamos fuera del lock a que la solicitud en curso finalice o falle.
-            if not wait_event.wait(timeout=max(timeout_seconds, 0.0)):
+            if not wait_event.wait(timeout=max(expires_at - monotonic(), 0.0)):
                 return "timeout", None
 
     def complete(self, key, payload_hash, response):

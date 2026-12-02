@@ -53,6 +53,7 @@ jobs:
         env:
           RUN_CAPTURE_DB_TESTS: "1"
           RUN_USERS_DB_TESTS: "1"
+          RUN_ASSIGNMENT_DB_TESTS: "1"
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 5

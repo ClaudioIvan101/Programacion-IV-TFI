@@ -14,6 +14,7 @@ import { createIdempotencyMiddleware } from "./middlewares/idempotency.js";
 import { createInMemoryIdempotencyStore } from "./infra/memoria/inMemoryIdempotencyStore.js";
 import notFound from "./middlewares/notFound.js";
 import errorHandler from "./middlewares/errorHandler.js";
+import { requestContext } from "./http/requestContext.js";
 
 export function createApp({
   authenticate,
@@ -26,6 +27,7 @@ export function createApp({
   qualification,
   assignments,
   checkReadiness,
+  writeRequestLog,
   idempotencyStore = createInMemoryIdempotencyStore(),
 } = {}) {
   const app = express();
@@ -36,6 +38,7 @@ export function createApp({
   const config = parseSecurityConfig(security);
   const limits = createSecurityLimits(config);
   app.disable("x-powered-by");
+  app.use(requestContext(writeRequestLog));
   app.use(securityHeaders());
   app.use(originPolicy(config.allowedOrigins));
   app.use("/auth/login", limits.login);

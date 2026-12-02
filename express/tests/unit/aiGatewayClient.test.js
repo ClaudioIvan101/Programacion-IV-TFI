@@ -43,6 +43,26 @@ test('envía solicitud y cabeceras T4 y acepta la respuesta válida', async (t) 
   assert.deepEqual(seen.body, request);
 });
 
+test('solo acepta estados de propuesta permitidos en una respuesta T4 correlacionada', async (t) => {
+  const cases = [
+    [requestId, 'redacted,matched,omitted,matched', validResponse],
+    [requestId, 'redacted,matched,test-private@example.invalid,matched', validResponse],
+    [requestId, 'omitted,matched,omitted,matched,omitted', validResponse],
+    ['other-request', 'redacted,matched,omitted,matched', validResponse],
+    [requestId, 'redacted,matched,omitted,matched', { ...validResponse, invalid: true }],
+  ];
+  const client = await setup(t, (req, res) => {
+    const [correlationId, proposal, body] = cases.shift();
+    res.writeHead(200, { 'content-type': 'application/json', 'x-request-id': correlationId, 'x-ai-proposal': proposal });
+    res.end(JSON.stringify(body));
+  });
+  const proposals = [];
+  const completion = () => client.structuredCompletion(request, { ...metadata(), onProposal: (value) => proposals.push(value) });
+  for (let index = 0; index < 4; index++) assert.deepEqual(await completion(), validResponse);
+  await assert.rejects(completion(), expectCode('INVALID_RESPONSE'));
+  assert.deepEqual(proposals, [{ contacto: 'redacted', necesidades: 'matched', presupuesto: 'omitted', urgencia: 'matched' }]);
+});
+
 for (const status of [400, 500]) {
   test(`controla HTTP ${status} sin exponer contenido`, async (t) => {
     const client = await setup(t, (_req, res) => { res.writeHead(status); res.end('private-data'); });

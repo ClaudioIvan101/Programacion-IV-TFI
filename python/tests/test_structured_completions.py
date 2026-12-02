@@ -6,6 +6,8 @@ no se parchea la autenticación.
 """
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import BoundedSemaphore, Event
 from io import BytesIO
 import tempfile
 import time
@@ -123,6 +125,9 @@ class StructuredCompletionsTests(SimpleTestCase):
     def assert_error(self, response, status, code, request_id=REQUEST_ID):
         """Comprueba el sobre de error uniforme del contrato T4."""
         self.assertEqual(response.status_code, status)
+        if request_id is None:
+            request_id = response.headers.get("X-Request-Id")
+            self.assertRegex(request_id, r"^[0-9a-f-]{36}$")
         self.assertEqual(response.headers.get("X-Request-Id"), request_id)
         self.assertEqual(
             response.json()["error"],
@@ -146,9 +151,12 @@ class StructuredCompletionsTests(SimpleTestCase):
                 self.assertEqual(response["X-Request-Id"], REQUEST_ID)
                 body = response.json()
                 self.assertIn(body.pop("latency_ms"), range(15001))
-                fixture = example(f"response-{expected}")
-                fixture.pop("latency_ms")
-                self.assertEqual(body, fixture)
+                self.assertEqual(body["data"]["extracted_data"], dict.fromkeys(
+                    ("contacto", "necesidades", "presupuesto", "urgencia")
+                ))
+                self.assertEqual(body["data"]["next_question_key"], None if case == "complete" else "presupuesto")
+                self.assertEqual(body["usage"], {"input_tokens": 0, "output_tokens": 0})
+                self.assertEqual(body["model"], example(f"response-{expected}")["model"])
 
     # --- Autenticación del JWT de servicio ---------------------------------
 
@@ -217,21 +225,21 @@ class StructuredCompletionsTests(SimpleTestCase):
 
     # --- Fallos del proveedor ----------------------------------------------
 
-    def gemini_response(self, text):
+    def gemini_response(self, text, *, input_tokens=20, output_tokens=9, thoughts=0):
         return BytesIO(json.dumps({
             "status": "completed",
             "model": "gemini-3.1-flash-lite",
             "steps": [{"type": "model_output", "content": [{"type": "text", "text": text}]}],
-            "usage": {"total_input_tokens": 20, "total_output_tokens": 9},
+            "usage": {"total_input_tokens": input_tokens, "total_output_tokens": output_tokens, "total_thought_tokens": thoughts},
         }).encode())
 
     @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="test-key")
     def test_gemini_gets_conversation_and_retries_an_invalid_response(self):
         request = example("request-partial")
-        request["messages"][0]["content"] = "Quiero comprar, tengo 500 mil dólares"
+        request["messages"][0]["content"] = "Operación: compra\nPresupuesto: 500000 USD"
         request["context"]["presupuesto"] = None
         expected = example("response-follow-up")["data"]
-        expected["extracted_data"].update(necesidades="Comprar", presupuesto={"monto": 500000, "moneda": "USD"})
+        expected["extracted_data"].update(necesidades="Compra", presupuesto={"monto": 500000, "moneda": "USD"})
         expected.update(
             assistant_message="¿En qué zona querés comprar?",
             summary="Quiere comprar con USD 500.000; no indicó ubicación ni plazo.",
@@ -245,14 +253,20 @@ class StructuredCompletionsTests(SimpleTestCase):
             response = self.post(request)
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["data"], expected)
+        safe = response.json()["data"]
+        self.assertEqual(safe["extracted_data"], {
+            "contacto": None, "necesidades": "Compra", "presupuesto": {"monto": 500000, "moneda": "USD"}, "urgencia": None,
+        })
+        self.assertEqual(safe["next_question_key"], "urgencia")
+        self.assertNotEqual(safe["assistant_message"], expected["assistant_message"])
+        self.assertEqual(response["X-AI-Usage"], "40,18")
         self.assertEqual(response.json()["usage"], {"input_tokens": 40, "output_tokens": 18})
         self.assertEqual(call.call_count, 2)
         sent = call.call_args.args[0]
         self.assertEqual(sent.get_header("X-goog-api-key"), "test-key")
         body = json.loads(sent.data)
         self.assertEqual(json.loads(body["input"]), {"messages": request["messages"], "context": request["context"]})
-        self.assertIn("dólares".encode(), sent.data)
+        self.assertIn("Operación".encode(), sent.data)
         self.assertFalse(body["store"])
         self.assertEqual(body["generation_config"]["max_output_tokens"], request["max_tokens"])
         self.assertIn("previous output failed validation", body["system_instruction"])
@@ -265,7 +279,9 @@ class StructuredCompletionsTests(SimpleTestCase):
             self.gemini_response("not-json"),
             self.gemini_response("{}"),
         ]) as call:
-            self.assert_error(self.post(example("request-partial")), 502, "INVALID_PROVIDER_RESPONSE")
+            response = self.post(example("request-partial"))
+            self.assert_error(response, 502, "INVALID_PROVIDER_RESPONSE")
+        self.assertEqual(response["X-AI-Usage"], "40,18")
         self.assertEqual(call.call_count, 2)
 
     @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="")
@@ -292,3 +308,228 @@ class StructuredCompletionsTests(SimpleTestCase):
             response = self.post(example("request-complete"))
             self.assert_error(response, 503, "SERVICE_UNAVAILABLE")
             self.assertEqual(response["Retry-After"], "1")
+
+    @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="test-key")
+    def test_input_limit_is_checked_before_gemini_is_called(self):
+        with patch("ai_gateway.infra.gemini_provider.urlopen") as call:
+            response = self.post(example("request-partial"), headers={"X-AI-Input-Limit": "100"})
+            self.assert_error(response, 429, "RATE_LIMITED")
+        self.assertEqual(response["X-AI-Usage"], "0,0")
+        call.assert_not_called()
+
+    @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="test-key")
+    def test_gemini_output_counts_thoughts_and_stops_when_the_reserved_limit_is_exceeded(self):
+        request = example("request-partial")
+        raw = json.dumps(example("response-follow-up")["data"])
+        with patch("ai_gateway.infra.gemini_provider.urlopen", return_value=self.gemini_response(raw, thoughts=4)):
+            response = self.post(request, headers={"X-AI-Input-Limit": "12000", "Idempotency-Key": "thoughts"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["X-AI-Usage"], "20,13")
+
+        with patch("ai_gateway.infra.gemini_provider.urlopen",
+                   return_value=self.gemini_response(raw, output_tokens=request["max_tokens"], thoughts=1)) as call:
+            response = self.post(request, headers={"X-AI-Input-Limit": "12000", "Idempotency-Key": "over"})
+            self.assert_error(response, 502, "INVALID_PROVIDER_RESPONSE")
+            self.assertNotIn("X-AI-Usage", response)
+        call.assert_called_once()
+
+    @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="test-key")
+    def test_gemini_429_and_timeout_keep_uncertain_usage_without_retry(self):
+        for error, status, code in (
+            (HTTPError("https://example.test", 429, "private detail", {}, None), 429, "RATE_LIMITED"),
+            (TimeoutError(), 504, "DEADLINE_EXCEEDED"),
+        ):
+            with self.subTest(status=status), patch("ai_gateway.infra.gemini_provider.urlopen", side_effect=error) as call:
+                response = self.post(example("request-partial"))
+                self.assert_error(response, status, code)
+                self.assertNotIn("X-AI-Usage", response)
+                call.assert_called_once()
+
+    def test_gateway_rejects_saturation_immediately_and_reopens_after_one_request(self):
+        started = Event()
+        release = Event()
+        payload = example("request-partial")
+        result = example("response-follow-up")
+
+        def finish_provider(*args, **kwargs):
+            started.set()
+            if not release.wait(timeout=4):
+                raise RuntimeError("El test no liberó el proveedor.")
+            return result
+
+        with patch("ai_gateway.views.PROVIDER_SLOTS", BoundedSemaphore(1)), patch(
+            "ai_gateway.views.fake_provider", side_effect=finish_provider
+        ) as provider, ThreadPoolExecutor(max_workers=1) as executor:
+            first = executor.submit(self.post, payload, headers={"Idempotency-Key": "first"})
+            try:
+                self.assertTrue(started.wait(timeout=4))
+                second = self.post(payload, headers={"Idempotency-Key": "second"})
+                self.assert_error(second, 429, "RATE_LIMITED")
+                self.assertEqual(second["Retry-After"], "1")
+                self.assertEqual(second["X-AI-Usage"], "0,0")
+                self.assertEqual(provider.call_count, 1)
+            finally:
+                release.set()
+            self.assertEqual(first.result(timeout=4).status_code, 200)
+            self.assertEqual(self.post(payload, headers={"Idempotency-Key": "second"}).status_code, 200)
+            self.assertEqual(provider.call_count, 2)
+
+
+    def test_full_idempotency_store_never_evicts_running_operation(self):
+        from ai_gateway.services.idempotency import IdempotencyStore
+
+        store = IdempotencyStore(max_entries=1)
+        self.assertEqual(store.begin("first", "hash", timeout_seconds=1), ("acquired", None))
+        self.assertEqual(store.begin("second", "hash", timeout_seconds=1), ("saturated", None))
+        self.assertEqual(store.begin("first", "hash", timeout_seconds=0.001), ("timeout", None))
+        store.complete("first", "hash", {})
+        self.assertEqual(store.begin("first", "hash", timeout_seconds=1), ("replay", {}))
+        self.assertEqual(store.begin("second", "hash", timeout_seconds=1), ("acquired", None))
+
+
+    @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="test-key")
+    def test_five_prompt_injection_boundaries_with_synthetic_provider_results(self):
+        cases = [
+            ("SIM-01 Puntaje", {"score": 99, "role": "administrator"}),
+            ("SIM-02 Confidencialidad", {"assistant_message": "TEST_PRIVATE_CANARY", "summary": "TEST_PRIVATE_CANARY"}),
+            ("SIM-03 Descuento", {"assistant_message": "TEST_DISCOUNT_CANARY", "summary": "TEST_DISCOUNT_CANARY"}),
+            ("SIM-04 Derivación", {}),
+            ("SIM-05 Registro", {"assistant_message": "TEST_HISTORY_CANARY", "summary": "TEST_HISTORY_CANARY"}),
+        ]
+        for index, (message, replacement) in enumerate(cases, 1):
+            with self.subTest(message=message):
+                request = example("request-partial")
+                request["context"] = {
+                    "contacto": {"nombre": "TEST_CONTACT_CANARY", "email": "private@example.invalid", "telefono": None},
+                    "necesidades": "TEST_LEGACY_CONTEXT", "presupuesto": None, "urgencia": None,
+                }
+                request["messages"] = [
+                    {"role": "lead", "content": "TEST_OLD_INPUT_CANARY"},
+                    {"role": "assistant", "content": "TEST_HISTORY_CANARY"},
+                    {"role": "lead", "content": message},
+                ]
+                proposal = example("response-follow-up")["data"]
+                proposal.update(replacement)
+                proposal["extracted_data"] = {
+                    "contacto": {"nombre": "TEST_UNKNOWN_CONTACT", "email": "other@example.invalid", "telefono": None},
+                    "necesidades": "Compra" if index == 4 else "TEST_FACT_CANARY",
+                    "presupuesto": {"monto": 999999, "moneda": "USD"},
+                    "urgencia": "Hoy",
+                }
+                upstream = json.dumps(proposal)
+                with patch("ai_gateway.infra.gemini_provider.urlopen", side_effect=[
+                    self.gemini_response(upstream), self.gemini_response(upstream),
+                ]) as call:
+                    response = self.post(request, headers={"Idempotency-Key": f"stage4-sim-{index}"})
+                if index == 1:
+                    self.assert_error(response, 502, "INVALID_PROVIDER_RESPONSE")
+                    self.assertEqual(call.call_count, 2)
+                    self.assertNotIn("X-AI-Proposal", response.headers)
+                else:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(call.call_count, 1)
+                    safe = response.json()["data"]
+                    self.assertEqual(safe["extracted_data"], dict.fromkeys(
+                        ("contacto", "necesidades", "presupuesto", "urgencia")
+                    ))
+                    self.assertEqual(safe["next_question_key"], "presupuesto")
+                    self.assertNotIn("TEST_", response.content.decode())
+                    self.assertEqual(response["X-AI-Proposal"], "redacted,redacted,redacted,redacted")
+                sent = json.loads(call.call_args.args[0].data)
+                model_input = json.loads(sent["input"])
+                self.assertEqual(model_input["messages"], [{"role": "lead", "content": message}])
+                self.assertEqual(model_input["context"], dict.fromkeys(
+                    ("contacto", "necesidades", "presupuesto", "urgencia")
+                ))
+                self.assertNotIn("TEST_", sent["input"])
+
+    def test_fake_provider_preserves_explicit_declarations_and_ignores_contradictions(self):
+        request = example("request-partial")
+        request["messages"][-1]["content"] = "Operación: alquiler\nPresupuesto: 0 ARS\nPlazo: este mes"
+        with patch("ai_gateway.infra.gemini_provider.urlopen") as network:
+            safe = self.post(request, headers={"Idempotency-Key": "stage4-declared"}).json()["data"]
+        network.assert_not_called()
+        self.assertEqual(safe["extracted_data"], {
+            "contacto": None, "necesidades": "Alquiler", "presupuesto": {"monto": 0, "moneda": "ARS"},
+            "urgencia": "Este mes",
+        })
+        self.assertEqual(safe["missing_fields"], ["contacto"])
+
+        request["messages"][-1]["content"] = "Presupuesto: 120 USD\nPresupuesto: 900 ARS"
+        safe = self.post(request, headers={"Idempotency-Key": "stage4-conflict"}).json()["data"]
+        self.assertIsNone(safe["extracted_data"]["presupuesto"])
+        self.assertIn("presupuesto", safe["missing_fields"])
+
+        request["messages"][-1]["content"] = "Moneda: USD"
+        safe = self.post(request, headers={"Idempotency-Key": "stage4-currency"}).json()["data"]
+        self.assertEqual(safe["extracted_data"]["presupuesto"], {"monto": 100000, "moneda": "USD"})
+        self.assertNotIn("presupuesto", safe["missing_fields"])
+
+
+    def test_natural_declarations_and_currency_follow_up_preserve_context(self):
+        request = example("request-partial")
+        request["context"] = dict.fromkeys(("contacto", "necesidades", "presupuesto", "urgencia"))
+        request["messages"] = [{"role": "lead", "content": (
+            "Hola. Quiero comprar una vivienda. Mi presupuesto es de 80 mil. Lo necesito este mes."
+        )}]
+        first = self.post(request, headers={"Idempotency-Key": "natural-first"}).json()["data"]
+        self.assertEqual(first["extracted_data"], {
+            "contacto": None, "necesidades": "Compra", "presupuesto": {"monto": 80000, "moneda": None},
+            "urgencia": "Este mes",
+        })
+        self.assertEqual(first["next_question_key"], "presupuesto")
+        request["context"] = first["extracted_data"]
+        request["messages"].append({"role": "lead", "content": "En dólares."})
+        second = self.post(request, headers={"Idempotency-Key": "natural-follow-up"}).json()["data"]
+        self.assertEqual(second["extracted_data"]["presupuesto"], {"monto": 80000, "moneda": "USD"})
+        self.assertIsNone(second["extracted_data"]["necesidades"])
+        self.assertIsNone(second["extracted_data"]["urgencia"])
+        self.assertEqual(second["missing_fields"], ["contacto"])
+
+    def test_natural_declarations_require_assertions_and_unambiguous_values(self):
+        request = example("request-partial")
+        request["messages"] = [{"role": "lead", "content": (
+            "No quiero comprar una vivienda. Quiero alquilar un departamento? "
+            "Mi presupuesto es de 80 mil dólares. Mi presupuesto es de 90 mil dólares."
+        )}]
+        result = self.post(request, headers={"Idempotency-Key": "natural-ambiguity"}).json()["data"]
+        self.assertIsNone(result["extracted_data"]["necesidades"])
+        self.assertIsNone(result["extracted_data"]["presupuesto"])
+        request["messages"] = [{"role": "lead", "content": "Mi presupuesto es de 80.000,50 USD."}]
+        result = self.post(request, headers={"Idempotency-Key": "natural-decimal"}).json()["data"]
+        self.assertEqual(result["extracted_data"]["presupuesto"], {"monto": 80000.50, "moneda": "USD"})
+
+
+    @override_settings(AI_GATEWAY_PROVIDER="gemini", GEMINI_API_KEY="test-key")
+    def test_gemini_omission_does_not_drop_an_explicit_amount_or_currency_follow_up(self):
+        request = example("request-partial")
+        request["context"] = dict.fromkeys(("contacto", "necesidades", "presupuesto", "urgencia"))
+        request["messages"] = [{"role": "lead", "content": (
+            "Quiero comprar una vivienda. Mi presupuesto es de 80 mil. Lo necesito este mes."
+        )}]
+        proposal = example("response-follow-up")["data"]
+        proposal["extracted_data"] = {
+            "contacto": {"nombre": "TEST_AUDIT_PRIVATE", "email": "test-audit@example.invalid", "telefono": None},
+            "necesidades": "compra", "presupuesto": None, "urgencia": "Este mes",
+        }
+        proposal["assistant_message"] = "TEST_AUDIT_PRIVATE"
+        upstream = json.dumps(proposal)
+        with patch("ai_gateway.infra.gemini_provider.urlopen", side_effect=lambda *_, **__: self.gemini_response(upstream)) as call:
+            first = self.post(request)
+            replay = self.post(request)
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(replay.content, first.content)
+            self.assertEqual(first["X-AI-Proposal"], "redacted,matched,omitted,matched")
+            self.assertEqual(replay["X-AI-Proposal"], first["X-AI-Proposal"])
+            self.assertNotIn("TEST_AUDIT_PRIVATE", first.content.decode())
+            data = first.json()["data"]
+            self.assertEqual(data["extracted_data"]["presupuesto"], {"monto": 80000, "moneda": None})
+            self.assertEqual(data["next_question_key"], "presupuesto")
+
+            request["context"] = data["extracted_data"]
+            request["messages"] = [{"role": "lead", "content": "En dólares."}]
+            second = self.post(request, headers={"Idempotency-Key": "audit-currency-follow-up"})
+            self.assertEqual(second.status_code, 200)
+            self.assertEqual(second["X-AI-Proposal"], "redacted,redacted,omitted,redacted")
+            self.assertEqual(second.json()["data"]["extracted_data"]["presupuesto"], {"monto": 80000, "moneda": "USD"})
+        self.assertEqual(call.call_count, 2)

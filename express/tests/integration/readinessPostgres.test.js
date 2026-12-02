@@ -4,7 +4,7 @@ import { createPostgresPool } from '../../src/infra/postgres.js';
 import { createPostgresReadiness, REQUIRED_MIGRATIONS } from '../../src/infra/postgresReadiness.js';
 
 // Requiere una base de pruebas aislada y migrada; no modifica sus datos.
-test('PostgreSQL registra las seis migraciones requeridas para readiness', async () => {
+test('PostgreSQL registra las migraciones requeridas para readiness', async () => {
   const pool = createPostgresPool();
   try {
     const { rows } = await pool.query('SELECT name FROM public.pgmigrations WHERE name = ANY($1::text[])', [REQUIRED_MIGRATIONS]);

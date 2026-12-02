@@ -1,3 +1,5 @@
+import { apiResponseError } from '../../apiResponseError.js';
+
 export function qualificationData({
   needs = '', urgency = '', zone = '', financing = '', customChecks, budgetAmount, budgetCurrency,
 }) {
@@ -70,7 +72,7 @@ export function qualificationApi(token, onUnauthorized, fetcher = fetch) {
       403: 'Esta acción requiere una cuenta de administrador.',
       404: 'No se encontró el interesado, la conversación o la versión solicitada.',
     };
-    throw new Error(messages[response.status] ?? 'No se pudo completar la operación.');
+    throw await apiResponseError(response, 'No se pudo completar la operación.', messages[response.status]);
   }
 
   const leadPath = (id) => '/leads/' + encodeURIComponent(id);

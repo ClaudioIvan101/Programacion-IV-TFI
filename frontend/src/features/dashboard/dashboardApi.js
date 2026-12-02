@@ -1,15 +1,18 @@
+import { apiResponseError } from '../../apiResponseError.js';
+
 export function leadLabel({ name, email, phone }) {
   return name || email || phone || 'Interesado sin nombre';
 }
 
 export function dashboardApi(token, onUnauthorized, fetcher = fetch) {
-  async function request(path, { body, signal, unavailable, registrationId } = {}) {
+  async function request(path, { body, signal, unavailable, registrationId, idempotencyKey } = {}) {
+    const operationKey = idempotencyKey ?? registrationId;
     const response = await fetcher('/api' + path, {
       method: body ? 'POST' : 'GET',
       headers: {
         Authorization: 'Bearer ' + token,
         ...(body && { 'Content-Type': 'application/json' }),
-        ...(registrationId && { 'Idempotency-Key': registrationId }),
+        ...(operationKey && { 'Idempotency-Key': operationKey }),
       },
       body: body && JSON.stringify(body),
       signal,
@@ -29,9 +32,7 @@ export function dashboardApi(token, onUnauthorized, fetcher = fetch) {
           : 'La conversación cambió. Actualice el historial antes de volver a enviar.',
         503: unavailable ?? 'El servicio no está disponible.',
       };
-      throw Object.assign(new Error(messages[response.status] ?? 'No se pudo completar la operación.'), {
-        status: response.status,
-      });
+      throw await apiResponseError(response, 'No se pudo completar la operación.', messages[response.status]);
     }
     return response.json();
   }
@@ -54,11 +55,21 @@ export function dashboardApi(token, onUnauthorized, fetcher = fetch) {
     createConversation: (id, signal) => request(leadPath(id) + '/conversations', { body: {}, signal }),
     listMessages: (id, signal) => request(conversationPath(id) + '/messages', { signal }),
     conversationContext: (id, signal) => request(conversationPath(id) + '/context', { signal }),
-    sendMessage: (id, content, signal) => request(conversationPath(id) + '/turn', {
-      body: { content },
-      signal,
-      unavailable: 'El asistente no está disponible. Verifique que la integración T4 esté activa.',
-    }),
+    async sendMessage(id, content, signal) {
+      const path = conversationPath(id) + '/turn';
+      const options = {
+        body: { content },
+        signal,
+        idempotencyKey: crypto.randomUUID(),
+        unavailable: 'El asistente no está disponible. Verifique que la integración T4 esté activa.',
+      };
+      try {
+        return await request(path, options);
+      } catch (error) {
+        if (error.status || error.name === 'AbortError' || signal?.aborted) throw error;
+        return request(path, options);
+      }
+    },
     createForm: (name, signal) => request('/forms', { body: { name: name.trim() }, signal }),
   };
 }

@@ -2,16 +2,21 @@
 
 import os
 import sys
-from wsgiref.simple_server import make_server
+from socketserver import ThreadingMixIn
+from wsgiref.simple_server import WSGIServer, make_server
 
 from .app import app
 from .config import load_settings
 from .request_handler import PrivateRequestHandler
 
 
+class ThreadedWSGIServer(ThreadingMixIn, WSGIServer):
+    daemon_threads = True
+
+
 def create_server(environ):
     host, port = load_settings(environ)
-    return make_server(host, port, app, handler_class=PrivateRequestHandler)
+    return make_server(host, port, app, server_class=ThreadedWSGIServer, handler_class=PrivateRequestHandler)
 
 
 def main():
