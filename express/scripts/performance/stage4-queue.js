@@ -2,14 +2,14 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { requestJson, rootDir, runIsolatedScenario } from './runner-helpers.js';
+import { requestJson, rootDir, runIsolatedScenario, verifyPersistedQualifications } from './runner-helpers.js';
 
 const workerScript = fileURLToPath(new URL('../../src/worker.js', import.meta.url));
 
 async function startWorkerProcess(env) {
   const child = spawn(process.execPath, [workerScript], {
     windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['pipe', 'pipe', 'pipe'],
     env,
   });
 
@@ -50,7 +50,8 @@ async function startWorkerProcess(env) {
     info: readyInfo,
     async stop() {
       if (child.exitCode === null) {
-        child.kill('SIGTERM');
+        child.stdin?.end();
+        if (process.platform !== 'win32') child.kill('SIGTERM');
         await Promise.race([
           once(child, 'exit'),
           new Promise((done) => setTimeout(() => { child.kill(); done(); }, 5000)),
@@ -61,18 +62,19 @@ async function startWorkerProcess(env) {
   };
 }
 
-async function pollJobCompletion(baseUrl, accessToken, jobId, timeoutMs = 180_000) {
+async function pollJobCompletion(baseUrl, accessToken, jobId, timeoutMs = 300_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const job = await requestJson(baseUrl, `/leads/requalification-jobs/${jobId}`, {
       method: 'GET',
       token: accessToken,
-      timeoutMs: 10_000,
+      headers: { Connection: 'close' },
+      timeoutMs: 30_000,
     });
     if (['completed', 'completed_with_failures', 'failed'].includes(job.status)) {
       return job;
     }
-    await new Promise((done) => setTimeout(done, 100));
+    await new Promise((done) => setTimeout(done, 1000));
   }
   throw Error('Queued requalification job timed out before completion');
 }
@@ -92,6 +94,7 @@ export async function runQueuedStage4({ env = process.env, mode = 'check' } = {}
           ...process.env,
           PERFORMANCE_METRICS_ENABLED: '1',
           WORKER_EMIT_METRICS_ON_EXIT: '1',
+          WORKER_SHUTDOWN_ON_STDIN_END: '1',
           REQUALIFICATION_WORKER_CONCURRENCY: env.BLOCK7_WORKER_CONCURRENCY ?? '4',
         };
         const worker = await startWorkerProcess(workerEnv);
@@ -121,13 +124,7 @@ export async function runQueuedStage4({ env = process.env, mode = 'check' } = {}
         if (finalJob.status !== 'completed' || finalJob.progress.completed !== fixture.leads.length || finalJob.progress.failed !== 0) {
           throw Error('Queued job accounting does not match all fixture leads');
         }
-        const { rows: [persisted] } = await client.query(
-          'SELECT count(*)::int AS total FROM lead_qualifications WHERE rule_set_version = $1',
-          [fixture.ruleSet.version],
-        );
-        if (persisted.total !== fixture.leads.length) {
-          throw Error(`Expected ${fixture.leads.length} qualifications, found ${persisted.total}`);
-        }
+        const persisted = await verifyPersistedQualifications(client, fixture);
         return {
           batch: {
             mode: 'queued-worker',
@@ -142,7 +139,7 @@ export async function runQueuedStage4({ env = process.env, mode = 'check' } = {}
             workerMetrics,
           },
           correctness: {
-            persistedQualifications: persisted.total,
+            persistedQualifications: persisted,
           },
         };
       },
@@ -161,7 +158,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else {
     runQueuedStage4({ mode: argument[0] === '--run' ? 'run' : 'check' }).then((result) => console.log(JSON.stringify(result)), (error) => {
       console.error(error.message.startsWith('Missing explicit isolated settings:') ? error.message
-        : `Stage 4 prerequisite or verification failed; no complete queued measurement is available. (${join(rootDir, 'docs', 'block-7-stage-4-plan.md')})`);
+        : `Stage 4 prerequisite or verification failed; no complete queued measurement is available: ${error.message} (${join(rootDir, 'docs', 'block-7-stage-4-plan.md')})`);
       process.exitCode = 1;
     });
   }

@@ -75,7 +75,9 @@ function turn(phase, index) {
 export function baseline() {
   const index = exec.scenario.iterationInTest;
   const warmupCount = traffic.warmupSeconds * traffic.turnsPerSecond;
+  const measuredCount = traffic.measurementSeconds * traffic.turnsPerSecond;
   if (index === warmupCount) control('start');
+  if (index >= warmupCount + measuredCount) return;
   turn(index < warmupCount ? 'warmup' : 'measure', index < warmupCount ? index : index - warmupCount);
 }
 export function teardown() { control('stop'); }

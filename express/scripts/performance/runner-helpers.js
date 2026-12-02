@@ -135,9 +135,36 @@ export function diffDatabaseStats(before, after) {
   };
 }
 
+export async function verifyPersistedQualifications(client, fixture) {
+  const { rows } = await client.query(
+    `SELECT lead_id AS "leadId", rule_set_version AS "ruleSetVersion", decision, score
+     FROM lead_qualifications
+     WHERE rule_set_version = $1`,
+    [fixture.ruleSet.version],
+  );
+  if (rows.length !== fixture.leads.length) {
+    throw Error(`Expected ${fixture.leads.length} qualifications for rule set ${fixture.ruleSet.version}, found ${rows.length}`);
+  }
+  const byLead = new Map(rows.map((row) => [row.leadId, row]));
+  for (const lead of fixture.leads) {
+    const row = byLead.get(lead.id);
+    if (!row || row.decision !== lead.expected.decision || row.score !== lead.expected.score) {
+      throw Error(`Persisted qualification differs from expected stage-1 outcome for lead ${lead.id}`);
+    }
+  }
+  return rows.length;
+}
+
 export async function runK6Chat({ configFile, rawFile, summaryFile, token, controlToken, allowThresholdBreach = false }) {
   try {
-    await execute('k6', ['run', '--quiet', '--out', `json=${rawFile}`, k6ChatScript], {
+    await execute('k6', [
+      'run',
+      '--summary-trend-stats=avg,min,med,max,p(90),p(95),p(99)',
+      '--quiet',
+      '--out',
+      `json=${rawFile}`,
+      k6ChatScript,
+    ], {
       timeout: 120_000,
       windowsHide: true,
       maxBuffer: 1024 * 1024,
@@ -265,14 +292,16 @@ export async function runIsolatedScenario({
             started = true;
             windowStartedAt = Date.now();
             if (onWindowStart) {
-              windowTask = Promise.resolve().then(() => onWindowStart({
-                baseUrl,
-                accessToken,
-                fixture,
-                repetition,
-                runId,
-                windowStartedAt,
-              }));
+              windowTask = Promise.resolve()
+                .then(() => onWindowStart({
+                  baseUrl,
+                  accessToken,
+                  fixture,
+                  repetition,
+                  runId,
+                  windowStartedAt,
+                }))
+                .then((value) => ({ ok: true, value }), (error) => ({ ok: false, error }));
             }
           } else if (req.url === '/stop' && started && !measuredWindow) {
             windowStoppedAt = Date.now();
@@ -301,7 +330,9 @@ export async function runIsolatedScenario({
           controlToken,
           allowThresholdBreach,
         });
-        const windowTaskResult = windowTask ? await windowTask : null;
+        const windowTaskOutcome = windowTask ? await windowTask : null;
+        if (windowTaskOutcome && !windowTaskOutcome.ok) throw windowTaskOutcome.error;
+        const windowTaskResult = windowTaskOutcome?.value ?? null;
         const dbStatsAfter = await readDatabaseStats(client, database.database);
 
         if (!measuredWindow) throw Error('Measurement window was not recorded');

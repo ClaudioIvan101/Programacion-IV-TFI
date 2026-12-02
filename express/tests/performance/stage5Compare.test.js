@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { compareThreeScenarios, renderMeasurementsMarkdown } from '../../scripts/performance/stage5-compare.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { compareThreeScenarios, renderMeasurementsMarkdown, runComparison } from '../../scripts/performance/stage5-compare.js';
 
 function fakeReport({
   repetition,
@@ -64,24 +67,32 @@ function fakeReport({
   };
 }
 
-test('CLI de etapa 5 rechaza credenciales faltantes y corridas inexistentes sin inventar resultados', () => {
+test('CLI de etapa 5 rechaza credenciales faltantes y corridas inexistentes sin inventar resultados', async () => {
   const childEnv = { ...process.env, PGHOST: 'production.invalid', PGDATABASE: 'application', PGPASSWORD: 'private' };
   for (const name of Object.keys(childEnv).filter((name) => name.startsWith('BLOCK7_'))) delete childEnv[name];
 
-  for (const [flag, expected] of [['--check', /Missing explicit isolated settings/], ['--render', /No complete .* measurement/]]) {
-    try {
-      execFileSync(process.execPath, ['scripts/performance/stage5-compare.js', flag], {
-        env: childEnv,
-        timeout: 15_000,
-        windowsHide: true,
-        stdio: 'pipe',
-      });
-      assert.fail(`Se esperaba rechazo para ${flag}`);
-    } catch (error) {
-      assert.equal(error.status, 1);
-      assert.match(error.stderr.toString(), expected);
-      assert.doesNotMatch(error.stderr.toString(), /private|production\.invalid/);
-    }
+  try {
+    execFileSync(process.execPath, ['scripts/performance/stage5-compare.js', '--check'], {
+      env: childEnv,
+      timeout: 15_000,
+      windowsHide: true,
+      stdio: 'pipe',
+    });
+    assert.fail('Se esperaba rechazo para --check');
+  } catch (error) {
+    assert.equal(error.status, 1);
+    assert.match(error.stderr.toString(), /Missing explicit isolated settings/);
+    assert.doesNotMatch(error.stderr.toString(), /private|production\.invalid/);
+  }
+
+  const emptyMeasurements = mkdtempSync(join(tmpdir(), 'block7-empty-measurements-'));
+  try {
+    await assert.rejects(
+      () => runComparison({ env: childEnv, mode: 'render', measurementsDir: emptyMeasurements }),
+      /No complete .* measurement/,
+    );
+  } finally {
+    rmSync(emptyMeasurements, { recursive: true, force: true });
   }
 });
 
@@ -114,6 +125,50 @@ test('compara los tres escenarios contemplando recursos combinados de API y work
   assert.match(md, /Optimizada \(cola \+ worker\)/);
   assert.match(md, /180 total API\+Worker/);
   assert.match(md, /ADR-007/);
+});
+
+test('resume mediciones de la condición de carrera principal incluyendo lag máximo y p99', () => {
+  const baselineReports = [1, 2, 3].map((r) => fakeReport({
+    repetition: r, chatP50: 112, chatP95: 128, chatP99: 140, eventLoopP95: 2, apiCpuMs: 250, apiRssMiB: 90,
+  }));
+  const naiveReports = [1, 2, 3].map((r) => fakeReport({
+    repetition: r, chatP50: 165, chatP95: 290, chatP99: 360, eventLoopP95: 22, apiCpuMs: 1600, apiRssMiB: 130,
+    batchMs: 5500, leadsPerSecond: 363.6,
+  }));
+  const queuedReports = [1, 2, 3].map((r) => fakeReport({
+    repetition: r, chatP50: 118, chatP95: 142, chatP99: 160, eventLoopP95: 4, apiCpuMs: 320, apiRssMiB: 96,
+    batchMs: 3200, leadsPerSecond: 625, workerCpuMs: 1100, workerRssMiB: 84,
+  }));
+  const raceReports = [1, 2, 3].map((r) => ({
+    repetition: r,
+    metrics: {
+      window: { elapsedMs: 34_000 },
+      http: { duration: { count: 40, p50Ms: 115, p95Ms: 140, p99Ms: 155 } },
+      runtime: { cpuMs: 180, rssPeakBytes: 92 * 1024 * 1024, eventLoopDelay: { p95Ms: 3, p99Ms: 5, maxMs: 9 } },
+      database: { poolWait: { p95Ms: 1.5 }, query: { p95Ms: 4 } },
+    },
+    external: {
+      metrics: {
+        race_measured_waves: { values: { count: 17 } },
+        race_http_duration: { values: { med: 118, 'p(95)': 142, 'p(99)': 160 } },
+        race_status_200: { values: { count: 22 } },
+        race_conflicts_409: { values: { count: 12 } },
+        race_rate_limited_429: { values: { count: 0 } },
+        race_server_errors_5xx: { values: { count: 0 } },
+        race_timeouts: { values: { count: 0 } },
+        race_unexpected_errors: { values: { rate: 0 } },
+        dropped_iterations: { values: { count: 0 } },
+      },
+    },
+    correctness: { messages: { leads: 23, assistants: 23 } },
+  }));
+
+  const comparison = compareThreeScenarios({ baselineReports, naiveReports, queuedReports, raceReports });
+  assert.equal(comparison.race.eventLoopDelayMaxMs, 9);
+  assert.equal(comparison.race.outcomes.conflicts409Total, 36);
+  const md = renderMeasurementsMarkdown(comparison, { commit: 'abc1234' });
+  assert.match(md, /Condición de carrera principal/);
+  assert.match(md, /5 \/ 9 ms/);
 });
 
 test('redacta conclusión honesta incluso cuando la versión con cola empeora o no mejora la latencia', () => {
