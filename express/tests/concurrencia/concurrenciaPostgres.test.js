@@ -6,6 +6,7 @@ import { createPostgresPool } from '../../src/infra/postgres.js';
 import { createPostgresConversationTurnRepository } from '../../src/infra/conversationTurnRepository.js';
 import { createPostgresAssignmentRepository } from '../../src/infra/assignmentRepository.js';
 import { createPostgresIdempotencyStore } from '../../src/infra/idempotencyStore.js';
+import { createPostgresRequalificationQueueRepository } from '../../src/infra/requalificationQueueRepository.js';
 
 const hasPgEnv = Boolean(
   process.env.PGHOST && process.env.PGPORT && process.env.PGDATABASE && process.env.PGUSER && process.env.PGPASSWORD,
@@ -174,4 +175,77 @@ test('PostgreSQL (Bloque 6): 50 solicitudes concurrentes con misma Idempotency-K
   assert.equal(executions, 1);
   assert.equal(results.filter((r) => r.kind === 'created').length, 1);
   assert.equal(results.filter((r) => r.kind === 'replay' && r.status === 201).length, 49);
+});
+
+test('PostgreSQL (Bloque 7): consumidores concurrentes cierran el trabajo en completed sin quedar en running', {
+  skip: !hasPgEnv,
+  timeout: 30_000,
+}, async (t) => {
+  const pool = createPostgresPool();
+  const schema = `conc_queue_${randomUUID().replaceAll('-', '')}`;
+  const db = {
+    async connect() {
+      const client = await pool.connect();
+      try {
+        await client.query(`SET search_path TO "${schema}"`);
+        return client;
+      } catch (error) {
+        client.release(true);
+        throw error;
+      }
+    },
+    async query(...args) {
+      const client = await db.connect();
+      try { return await client.query(...args); } finally { client.release(); }
+    },
+  };
+  t.after(async () => {
+    try { await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); }
+    finally { await pool.end(); }
+  });
+
+  await pool.query(`CREATE SCHEMA "${schema}"`);
+  const dir = new URL('../../database/migrations/', import.meta.url);
+  for (const file of (await readdir(dir)).filter((n) => n.endsWith('.sql')).sort()) {
+    await db.query((await readFile(new URL(file, dir), 'utf8')).split('-- Down Migration')[0]);
+  }
+
+  const campaignId = (await db.query("INSERT INTO campaigns (name, objective) VALUES ('C', 'Queue') RETURNING id")).rows[0].id;
+  await db.query('INSERT INTO campaign_channels (campaign_id, channel) VALUES ($1, $2)', [campaignId, 'form']);
+  const formId = (await db.query('INSERT INTO forms (name, campaign_id) VALUES ($1, $2) RETURNING id', ['F-1', campaignId])).rows[0].id;
+  for (let i = 0; i < 10; i += 1) {
+    await db.query(
+      'INSERT INTO leads (name, campaign_id, channel, form_id, budget_amount, budget_currency) VALUES ($1, $2, $3, $4, 100000, $5)',
+      [`Lead-${i}`, campaignId, 'form', formId, 'USD'],
+    );
+  }
+  const { rows: [rule] } = await db.query(
+    `INSERT INTO lead_scoring_rule_sets (threshold, discard_threshold, rules, name, status)
+     VALUES (1, 0, $1::jsonb, 'Regla cola', 'active') RETURNING version`,
+    [JSON.stringify([{ type: 'minimumBudget', minimumAmount: 50000, currency: 'USD', points: 2 }])],
+  );
+
+  const repo = createPostgresRequalificationQueueRepository(db);
+  for (let round = 0; round < 3; round += 1) {
+    const job = await repo.enqueueJob({ ruleSetVersion: rule.version });
+    const claims = [];
+    for (;;) {
+      const task = await repo.claimNextTask({ workerId: `worker-${claims.length % 4}`, leaseMs: 30_000 });
+      if (!task) break;
+      claims.push(task);
+    }
+    assert.equal(claims.length, 10);
+    await Promise.all(claims.map((task, idx) => repo.completeTaskWithQualification({
+      taskId: task.id,
+      jobId: task.jobId,
+      leadId: task.leadId,
+      ruleSetVersion: task.ruleSetVersion,
+      operationId: task.operationId,
+      leaseOwner: `worker-${idx % 4}`,
+    }, () => ({ decision: 'qualified', score: 2, breakdown: [] }))));
+
+    const finished = await repo.getJob(job.id);
+    assert.equal(finished.status, 'completed');
+    assert.deepEqual(finished.progress, { pending: 0, processing: 0, completed: 10, failed: 0 });
+  }
 });

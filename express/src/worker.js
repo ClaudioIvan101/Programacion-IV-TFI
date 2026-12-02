@@ -18,6 +18,7 @@ const worker = createRequalificationWorker({
 let closing;
 async function shutdown(signal) {
   closing ??= (async () => {
+    process.stdin.pause?.();
     const metrics = await worker.stop();
     await pool.end().catch(() => {
       console.error('No se pudo cerrar el pool del worker en PostgreSQL.');
@@ -32,6 +33,10 @@ async function shutdown(signal) {
 
 process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
+if (process.env.WORKER_SHUTDOWN_ON_STDIN_END === '1') {
+  process.stdin.resume();
+  process.stdin.once('end', () => void shutdown('STDIN_END'));
+}
 
 worker.start();
 console.log(JSON.stringify({ event: 'worker.ready', workerId: worker.workerId, concurrency: worker.concurrency }));

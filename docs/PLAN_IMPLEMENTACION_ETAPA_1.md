@@ -259,7 +259,7 @@ La etapa 1 se considera terminada cuando:
 
 ## Fuentes y trazabilidad
 
-- PDF confirmado por el usuario: `C:/Users/juanm/Downloads/Plan_de_trabajo.pdf`; copia junto a este documento. SHA-256: `7BCBBF09C13F8E1D17682BC697E2D3C94AD004377449E73EC5E9D776F7A5A38A`.
+- Documento local confirmado: `Plan_de_trabajo.pdf` (referencia privada local, no versionada). SHA-256: `7BCBBF09C13F8E1D17682BC697E2D3C94AD004377449E73EC5E9D776F7A5A38A`.
 - [Árbol de main revisado](https://github.com/ClaudioIvan101/prog-3-tfi/tree/42f23fa419915a767e75187ba18a5046087c841b).
 - [Diferencias exactas de config respecto de main](https://github.com/ClaudioIvan101/prog-3-tfi/compare/42f23fa419915a767e75187ba18a5046087c841b...5c26ce6b56e32568d895df1cc126fc9daa92cd16).
 - [Pool PostgreSQL propuesto en el PR](https://github.com/ClaudioIvan101/prog-3-tfi/blob/5c26ce6b56e32568d895df1cc126fc9daa92cd16/express/src/infra/postgres.js).

@@ -1,0 +1,45 @@
+{
+  "commit": "d79a3677dad2dcb725881b69e0080a87d09984e7",
+  "scenario": "queued",
+  "fixture": {
+    "experimentId": "block7-stage1-v1",
+    "generatorVersion": 1,
+    "seed": 20261201,
+    "total": 2000,
+    "rulesSha256": "d431b65ab988f0ed3e0006ea9fb50cee2e45752c05d3583caa9efa230c53e152",
+    "protocolSha256": "b55a2764f73c11595d83b9c454bde3fd6dadc2c1a7e015faa0d5a431287e8c27",
+    "datasetSha256": "f43f95005a1bd7728d5d389b66443461566206323536e8d88dec8c8331be677c",
+    "cases": {
+      "qualified": 250,
+      "review": 250,
+      "not-qualified": 250,
+      "missing-budget": 250,
+      "other-currency": 250,
+      "missing-needs": 250,
+      "minimum-boundary": 250,
+      "partial-boundary": 250
+    },
+    "decisions": {
+      "qualified": 500,
+      "review": 750,
+      "not_qualified": 250,
+      "pending": 500
+    }
+  },
+  "runs": [
+    {
+      "repetition": 1,
+      "reportSha256": "c82f5f613ad4746931bec111afd102de31a568bdd6d7e11ce1dc89729f739733"
+    },
+    {
+      "repetition": 2,
+      "reportSha256": "9bbfe02a51c9da9e5c48bce84d93fe3773e17db5cd08fb7009e847c0105a6015"
+    },
+    {
+      "repetition": 3,
+      "reportSha256": "d18788233497a6c6fa165e50ecfdfa0e0f96393968f4ab5e86c742b136133a0f"
+    }
+  ],
+  "restoredBeforeEachRun": true,
+  "stage4Measured": true
+}

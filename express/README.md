@@ -1,112 +1,80 @@
-# Express backend structure
+# Backend Express (`core-api`)
 
-A small, layered starting point for this API. It now wires the core plumbing:
-`src/app.js` builds the app, `src/server.js` listens, `src/config/env.js` validates
-environment settings and `src/routes` serves `GET /` plus a `GET /health` check.
-The first controller maps the health response, and the first validator checks
-the listening port. Services and repositories remain empty until real business
-rules or persistence require them.
+API principal y worker comercial de LeadQual sobre Node.js `>= 22.9` (ESM nativo), Express 5 y PostgreSQL 16. Gestiona campañas, captación pública e interna, leads, conversaciones con contexto T4, cuotas de IA, calificación determinística, recalificación masiva (ingenua y en cola), derivación comercial y usuarios.
 
-Express has [no prescribed folder structure](https://expressjs.com/en/starter/faq/)
-and does not choose a database or authentication scheme. This layout is a project
-convention, not an Express standard or a security certification.
-
-## Local configuration
-
-Use Node.js 22.9 or newer. From `express/`, run `npm ci`, optionally copy
-`.env.example` to `.env`, then run `npm start`. Node loads `.env` when present;
-existing process environment variables take precedence. Without that file,
-the defaults still apply. No extra package is required to load configuration.
-
-## Directory tree
+## Estructura real
 
 ```text
 express/
-|-- index.js                  # Entry point: requires src/server.js
-|-- package.json              # Package configuration
-|-- package-lock.json         # Dependency lockfile
-|-- .env.example              # Environment variable template (copy to .env)
-|-- src/
-|   |-- app.js                # Builds the Express app (no listen)
-|   |-- server.js             # Listens and handles shutdown
-|   |-- config/               # Validated environment settings
-|   |-- routes/               # express.Router() definitions
-|   |-- controllers/          # HTTP response mapping (healthController.js)
-|   |-- services/
-|   |-- repositories/
-|   |-- middlewares/          # notFound and error handlers
-|   `-- validators/           # Decimal listening-port validation (port.js)
+|-- index.js                  # Punto de entrada: importa src/server.js
+|-- package.json              # Scripts, motores y dependencias (type: "module")
+|-- .env.example              # Plantilla mínima local (HOST, PORT, NODE_ENV)
 |-- database/
-|   `-- migrations/
+|   `-- migrations/           # Migraciones SQL ordenadas 001..013 (node-pg-migrate)
+|-- scripts/
+|   |-- create-first-admin.js # Alta interactiva de primer administrador (Argon2id)
+|   |-- setup.js              # Migraciones + seed de demo (requiere NODE_ENV=test y ALLOW_DEMO_SEED=yes)
+|   |-- seed.js               # Cuentas y campaña ficticias para bases descartables
+|   |-- run-suites.js         # Ejecutor unificado npm run test:all
+|   |-- smoke-t4.mjs          # Prueba HTTP real Express JWT RS256 -> Django T4
+|   `-- performance/          # Harness reproducible k6 + PostgreSQL aislado (Etapas 1-5)
+|-- src/
+|   |-- app.js                # Configura Helmet, CORS, límites, correlación y rutas (sin listen)
+|   |-- composition.js        # Cableado de repositorios PostgreSQL, casos de uso, IA y métricas
+|   |-- server.js             # Escucha HTTP y enlaza SIGINT/SIGTERM con shutdown.js
+|   |-- shutdown.js           # Apagado ordenado con límite timeoutMs (10 s)
+|   |-- worker.js             # Proceso worker separado para la cola de recalificación (SKIP LOCKED)
+|   |-- cli/                  # CLI auxiliar (previewLeadQualification.js)
+|   |-- config/               # Validación de entorno (env.js, database-env.js, security.js, aiLimits.js)
+|   |-- domain/               # Reglas de negocio puras (campaigns, capture, leads, users, assignments, ai)
+|   |-- infra/                # Adaptadores PostgreSQL, Argon2id, JWT, SMTP, AI Gateway (Ajv2020) y memoria/
+|   |-- routes/               # Enrutadores HTTP + validación Zod e idempotencia
+|   |-- controllers/          # Salud (/health) y disponibilidad (/ready)
+|   |-- middlewares/          # JWT/RBAC, AsyncLocalStorage/errorHandler, idempotency, rate-limit/CORS
+|   |-- http/                 # HttpError y contexto de correlación (X-Request-Id)
+|   `-- validators/           # Validadores puros (puerto)
 |-- tests/
-|   |-- unit/                # Controllers, configuration and error boundaries
-|   `-- integration/          # Health/404 smoke tests
-`-- docs/
-    `-- security.md
+|   |-- unit/                 # Pruebas unitarias aisladas del dominio y componentes
+|   |-- integration/          # Rutas HTTP, seguridad, observabilidad y suites PostgreSQL opcionales
+|   |-- concurrencia/         # Concurrencia OCC (xmin), asignaciones, idempotencia y cierre de cola
+|   |-- performance/          # Contratos del experimento, worker/reintentos, k6 inspect y comparador
+|   `-- helpers/              # Auxiliares compartidos de pruebas
+`-- docs/                     # Guías de autenticación, captación, origen y seguridad
 ```
 
-Each empty leaf has a zero-byte `.gitkeep`: Git tracks files, not empty folders.
-Remove a placeholder when adding the first real file to that folder.
+Las decisiones de diseño se encuentran documentadas en [docs/adr/README.md](../docs/adr/README.md) y los contratos HTTP completos en [docs/api.md](../docs/api.md).
 
-## Responsibilities
+## Configuración y ejecución local
 
-| Folder | Put here |
+1. Instalar dependencias desde `express/`: `npm ci`
+2. Definir variables en el entorno (o `.env` de `express/` / raíz en Compose): `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` y `JWT_SECRET_HEX` (64 hexadecimales). Node carga `--env-file-if-exists=.env` sin sobrescribir variables ya presentes en el proceso.
+3. Aplicar migraciones y crear el primer usuario administrador:
+
+```bash
+npm run migrate
+npm run admin:create-first
+```
+
+4. Iniciar la API y, si se van a procesar trabajos en cola (`POST /leads/requalification-jobs`), iniciar el worker en otro proceso:
+
+```bash
+npm start
+npm run worker
+```
+
+| Script | Propósito |
 | --- | --- |
-| `src/config` | Validated environment settings and infrastructure configuration; no secrets. |
-| `src/routes` | `express.Router()` definitions and ordered middleware wiring. |
-| `src/controllers` | HTTP input/output mapping and status codes; no database queries. |
-| `src/services` | Business rules and resource-level authorization; independent of `req`/`res`. |
-| `src/repositories` | Data access, scoped queries and persistence details; no HTTP objects. |
-| `src/middlewares` | Shared request controls, authentication, not-found and error handlers. |
-| `src/validators` | Boundary validation, including startup settings and future request schemas. |
-| `database/migrations` | Versioned schema changes after choosing a database and migration tool. |
-| `tests/unit` | Isolated business-rule and validation tests. |
-| `tests/integration` | API/persistence tests, including denied access and invalid input. |
+| `npm start` / `npm run dev` | Inicia el servidor HTTP (`index.js` -> `src/server.js`), con recarga en `--watch` para `dev`. |
+| `npm run worker` | Inicia el consumidor de `requalification_tasks` (`src/worker.js`, `REQUALIFICATION_WORKER_CONCURRENCY` por defecto `4`). |
+| `npm run migrate` | Ejecuta las migraciones pendientes `001`–`013` en `database/migrations/`. |
+| `npm run admin:create-first` | Crea interactivamente el primer administrador si no existe ninguno (`Argon2id`). |
+| `npm run setup` / `npm run seed` | Migra y siembra datos ficticios de demostración; exige `NODE_ENV=test` y `ALLOW_DEMO_SEED=yes` en una base descartable. |
+| `npm run lint` | Ejecuta ESLint sobre `src/`, `scripts/` y `tests/`. |
+| `npm test` | Corre `node --test`; las pruebas de PostgreSQL opcionales requieren `PG*` de una base de prueba (`*_test`). |
+| `npm run test:all` | Ejecuta las suites de Express, Frontend, Python, Contratos y evaluaciones externas en `tests/evaluation/` (`RUN_DB_TESTS=1` habilita todas las suites SQL). |
 
-## Adding the first feature
+`NODE_ENV` acepta `development`, `test` o `production` (por defecto `development`); un valor inválido impide iniciar. `GET /health` reporta liveness del proceso y `GET /ready` verifica conectividad con PostgreSQL y presencia de las migraciones requeridas (`001`–`013`).
 
-1. Define its request/response contract and failing tests before implementation.
-2. Add validation, a controller and a service; add a repository only if persistence
-   is needed. Use a consistent resource name across the layers.
-3. Wire the route in this order: request limits/security controls, required
-   authentication, validation, controller, service authorization, repository.
-   The controller maps the result to the response.
-4. Mount the router, then a not-found handler, then the four-argument error handler.
-   [Express middleware executes in registration order](https://expressjs.com/en/guide/using-middleware/).
+## Seguridad y controles
 
-`src/app.js` builds the app and `src/server.js` handles listening/shutdown; both
-exist and `index.js` requires the server. `npm test` runs the `node:test` suite,
-which covers health, startup settings, errors, body limits and response headers.
-
-## First files in use
-
-`NODE_ENV` accepts `development`, `test` or `production` and defaults to
-`development` when unset. Unsupported modes fail before listening so a typo
-cannot silently bypass production behavior. Use `NODE_ENV=production` for a
-staging deployment too; identify the deployment environment separately.
-
-| File | Responsibility |
-| --- | --- |
-| `src/controllers/healthController.js` | Return process liveness and uptime; it is not a database readiness check. |
-| `src/validators/port.js` | Accept decimal ports from 0 to 65535; use 3000 when unset. Port 0 asks the OS for an available port. |
-| `src/middlewares/errorHandler.js` | Bound error statuses to 400–599, hide server failures and malformed JSON details, and delegate started responses. |
-| `src/middlewares/notFound.js` | Return 404 without reflecting query-string values in the response. |
-| `src/app.js` | Register middleware and routes without listening; omit `X-Powered-By`. |
-
-Run `npm test` from this directory. HTTP tests listen on temporary ports and close
-their servers; configuration tests run in isolated processes. No new dependencies
-are required. Existing `GET /` and `GET /health` responses remain unchanged.
-
-Layered folders keep a small API easy to navigate. If related feature files
-become scattered as it grows, co-locate them by feature while preserving these
-responsibilities. No generic utilities or speculative infrastructure are included.
-
-## Security readiness
-
-Use the [pending security checklist](docs/security.md) before deployment.
-Omitting a framework header reduces an unnecessary disclosure; it is not an
-authentication, authorization, TLS or rate-limiting control. Those controls and
-production-safe logging still require implementation for the actual deployment.
-Folders do not enable its controls. The repository-level `.gitignore` already
-excludes dependencies, environment files except `.env.example`, logs and generated
-outputs; ignoring a file does not protect a secret already committed.
+Consultar [controles y operación de seguridad](docs/security.md), [autenticación y alta inicial](docs/user-auth.md), [autenticación de captación](docs/capture-auth.md) y la [matriz de permisos](../README.md#seguridad-y-permisos).

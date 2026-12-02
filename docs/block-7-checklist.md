@@ -1,15 +1,14 @@
 # Bloque 7: checklist de trabajo y evidencia
 
-Estado: etapa 1 implementada y probada offline, todavía abierta por la verificación
-del destino PostgreSQL aislado. No existen resultados de rendimiento.
+Estado: etapas 1 a 5 implementadas, verificadas con PostgreSQL 16 aislado (`block7_benchmark_test`) y documentadas en [mediciones](mediciones.md) (incluyendo carrera principal sostenida `>= 30 s` y decisión en [ADR-007](adr/ADR-007-cola-recalificacion.md)).
 
 ## Progreso
 
-- [ ] **Etapa 1 — Definir el experimento:** datos reproducibles, tráfico de conversaciones, métricas y criterios de aceptación confirmados.
-- [ ] **Etapa 2 — Instrumentar y medir la referencia:** observar el sistema con conversaciones, sin recalificación masiva.
-- [ ] **Etapa 3 — Implementar y medir la versión ingenua:** recalificar al menos 2.000 leads con tráfico de conversaciones simultáneo.
-- [ ] **Etapa 4 — Implementar y verificar la versión con cola:** worker separado, concurrencia acotada, progreso, reintentos y recuperación.
-- [ ] **Etapa 5 — Comparar y documentar:** repetir los escenarios equivalentes y justificar los resultados con evidencia.
+- [x] **Etapa 1 — Definir el experimento:** datos reproducibles, tráfico de conversaciones, métricas y criterios de aceptación confirmados (verificación de destino real incluida).
+- [x] **Etapa 2 — Instrumentar y medir la referencia:** observar el sistema con conversaciones, sin recalificación masiva (3 repeticiones reales).
+- [x] **Etapa 3 — Implementar y medir la versión ingenua:** recalificar al menos 2.000 leads con tráfico de conversaciones simultáneo (3 repeticiones reales).
+- [x] **Etapa 4 — Implementar y verificar la versión con cola:** worker separado, concurrencia acotada, progreso, reintentos y recuperación (3 repeticiones reales).
+- [x] **Etapa 5 — Comparar y documentar:** repetir los escenarios equivalentes y justificar los resultados con evidencia real en [mediciones](mediciones.md).
 
 El primer check corresponde a la etapa 1 real, no a redactar su plan.
 Su detalle y condiciones de cierre están en el [plan de la etapa 1](block-7-stage-1-plan.md).
@@ -40,16 +39,13 @@ subir la rama, crear un PR ni hacer merge.
 
 ## Evidencia y alcance actual
 
-- **Etapa 1:** generador determinista de 2.000 snapshots, manifiesto y protocolo ejecutable probados offline; pendiente verificación real sobre PostgreSQL aislado.
-- **Etapa 2:** instrumentación opt-in (`HTTP`, `CPU/RSS/monitorEventLoopDelay`, `poolWait/query`, `gateway`), gateway controlado de `100 ms`, guion k6 y arnés de 3 repeticiones implementados y verificados offline (ver [plan de la etapa 2](block-7-stage-2-plan.md)); faltan las 3 corridas reales contra PostgreSQL aislado (Docker Desktop detenido).
-- **Etapa 3:** endpoint `POST /leads/requalifications` (procesamiento ingenuo secuencial en el proceso de la API), pruebas de corrección/concurrencia sobre los 2.000 leads y arnés de 3 repeticiones con comparación frente a referencia implementados y verificados offline (ver [plan de la etapa 3](block-7-stage-3-plan.md)); faltan las corridas reales de etapa 2 y etapa 3 contra PostgreSQL aislado y su contraste en [mediciones](mediciones.md).
-- **Etapa 4:** migración [013_create_requalification_queue.sql](../express/database/migrations/013_create_requalification_queue.sql), API asíncrona (`POST /leads/requalification-jobs` `202` y `GET /leads/requalification-jobs/:jobId`), worker separado (`worker.js`) con `SKIP LOCKED`, reintentos `250/1000 ms` (máx. `3`), recuperación por lease, instrumentación y pruebas adversas verificados offline (ver [plan de la etapa 4](block-7-stage-4-plan.md)); faltan las corridas reales contra PostgreSQL aislado.
-- **Etapa 5:** comparador reproducible de los tres escenarios ([stage5-compare.js](../express/scripts/performance/stage5-compare.js)), cómputo combinado de recursos API + worker, pruebas unitarias ([stage5Compare.test.js](../express/tests/performance/stage5Compare.test.js)), plantilla de [mediciones](mediciones.md) y decisión de arquitectura ([ADR-007](adr/ADR-007-cola-recalificacion.md)) implementados y verificados offline (ver [plan de la etapa 5](block-7-stage-5-plan.md)); faltan las 3 repeticiones reales por escenario contra PostgreSQL aislado para completar [mediciones](mediciones.md).
-- No hubo llamadas pagas, escrituras en bases ni mediciones reales todavía.
+- **Etapa 1:** generador determinista de 2.000 snapshots (`f43f9500...`), manifiesto, protocolo ejecutable y verificación/restauración real del esquema `block7_737461676531` en PostgreSQL 16 aislado confirmados ([plan de la etapa 1](block-7-stage-1-plan.md)).
+- **Etapa 2:** instrumentación opt-in (`HTTP`, `CPU/RSS/monitorEventLoopDelay`, `poolWait/query`, `gateway`), gateway controlado de `100 ms`, guion k6 y 3 corridas reales de referencia ejecutados contra `block7_benchmark_test` ([plan de la etapa 2](block-7-stage-2-plan.md)).
+- **Etapa 3:** endpoint `POST /leads/requalifications` (procesamiento ingenuo secuencial en la API), pruebas sobre los 2.000 leads y 3 corridas reales ejecutadas contra `block7_benchmark_test` (`chat p95 = 1931.80 ms`, lote `116410 ms` / `17.18 leads/s`, `2000/2000` calificaciones exactas; ver [plan de la etapa 3](block-7-stage-3-plan.md)).
+- **Etapa 4:** migración [013_create_requalification_queue.sql](../express/database/migrations/013_create_requalification_queue.sql), API asíncrona (`POST /leads/requalification-jobs` `202` y `GET /leads/requalification-jobs/:jobId`), worker separado (`worker.js`) con `SKIP LOCKED`, serialización de cierre `FOR UPDATE` en `syncJobCompletion`, reintentos `250/1000 ms` (máx. `3`), recuperación por lease y 3 corridas reales de los `2.000` leads ejecutadas (`chat p95 = 1840.40 ms`, lote `146109 ms` / `13.69 leads/s`, `0` errores; ver [plan de la etapa 4](block-7-stage-4-plan.md)).
+- **Etapa 5:** comparador reproducible de los tres escenarios + carrera principal sostenida (`>= 30 s` × 3 repeticiones: `69` `200 OK`, `33` `409`, `0` `5xx`), cómputo combinado API + Worker (`139.48 MiB RSS`, `14047 ms CPU`) y [ADR-007](adr/ADR-007-cola-recalificacion.md) cerrados con mediciones reales en [mediciones](mediciones.md) ([plan de la etapa 5](block-7-stage-5-plan.md)).
+- **Alcance y límites:** `0` llamadas pagas externas (gateway Python T4 controlado de `100 ms`), sobre hardware local compartido de desarrollo.
 
-Las mediciones reales se incorporarán a [mediciones](mediciones.md) cuando existan.
-Ese documento sigue pendiente y no constituye evidencia de una corrida.
+## Reproducción
 
-## Próximo paso
-
-Levantar Docker / PostgreSQL local con la base reservada `block7_benchmark_test` y ejecutar `node scripts/performance/stage5-compare.js --run` desde `express/` (o cada etapa por separado) para cerrar las etapas 1–5 con evidencia real y completar `mediciones.md`.
+Para volver a correr la batería completa aislada desde `express/` con `BLOCK7_PGHOST`, `BLOCK7_PGPORT`, `BLOCK7_PGUSER`, `BLOCK7_PGPASSWORD` y `BLOCK7_ALLOW_SCHEMA_RESET='block7-stage1-v1'` apuntando a una instancia PostgreSQL dedicada con la base `block7_benchmark_test`: `node scripts/performance/stage5-compare.js --run`.

@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { requestJson, rootDir, runIsolatedScenario } from './runner-helpers.js';
+import { requestJson, rootDir, runIsolatedScenario, verifyPersistedQualifications } from './runner-helpers.js';
 
 function median(values) {
   const numeric = values.filter((value) => typeof value === 'number' && Number.isFinite(value)).sort((a, b) => a - b);
@@ -87,26 +87,6 @@ async function loadLatestBaselineReports(measurementsDir = join(rootDir, 'docs',
     } catch { /* probar corrida anterior si esta está incompleta */ }
   }
   return [];
-}
-
-async function verifyPersistedQualifications(client, fixture) {
-  const { rows } = await client.query(
-    `SELECT lead_id AS "leadId", rule_set_version AS "ruleSetVersion", decision, score
-     FROM lead_qualifications
-     WHERE rule_set_version = $1`,
-    [fixture.ruleSet.version],
-  );
-  if (rows.length !== fixture.leads.length) {
-    throw Error(`Expected ${fixture.leads.length} qualifications for rule set ${fixture.ruleSet.version}, found ${rows.length}`);
-  }
-  const byLead = new Map(rows.map((row) => [row.leadId, row]));
-  for (const lead of fixture.leads) {
-    const row = byLead.get(lead.id);
-    if (!row || row.decision !== lead.expected.decision || row.score !== lead.expected.score) {
-      throw Error(`Persisted qualification differs from expected stage-1 outcome for lead ${lead.id}`);
-    }
-  }
-  return rows.length;
 }
 
 export function runNaiveStage3({ env = process.env, mode = 'check' } = {}) {

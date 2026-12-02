@@ -73,13 +73,13 @@ La revisión y los tests se hicieron en un clon temporal independiente del remot
 - Tablas, migraciones y seed siguen ausentes. Su definición/implementación corresponde a **T3/T6**. No se crearon contratos de persistencia ni SQL.
 - El Dockerfile no copia `database/`; deberá adaptarse cuando exista el mecanismo de migraciones, no se agrega ahora un ejecutor vacío.
 - Python sigue fuera de Compose y no hay adaptador IA falso. Permanecen **T7/T8**; no se agregaron endpoints ni proveedores.
-- El registro `.atl/skill-registry.md` incluye rutas absolutas de otra instalación (`C:\Users\Usuario\...`); no acredita que esas skills estén disponibles aquí. Las pruebas de factory validan algunos contratos locales, no esas dependencias del entorno ni un ciclo completo con agentes.
+- El registro `.atl/skill-registry.md` incluye rutas absolutas locales de entorno; no acredita que esas skills estén disponibles aquí. Las pruebas de factory validan algunos contratos locales, no esas dependencias del entorno ni un ciclo completo con agentes.
 
 ## Pruebas ejecutadas y evidencia
 
 **Fecha:** 8/11/2026. **Versión local:** Node 24.14.1 y Python 3.13.5. La imagen/CI de Express usa Node 22; no se presenta la ejecución local en Node 24 como una prueba del Dockerfile Node 22.
 
-Directorio temporal de la revisión: `C:/Users/juanm/AppData/Local/Temp/grupo8-t1-t2-e70852e13764437bb2d6bb099bab4b20`.
+Directorio temporal de la revisión: directorio temporal aislado (`grupo8-t1-t2-*`).
 
 | Verificación | Comando / contexto | Resultado observado |
 | --- | --- | --- |

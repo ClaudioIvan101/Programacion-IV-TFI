@@ -1,7 +1,6 @@
 # Bloque 7: etapa 5 — Comparación y evidencia final
 
-**Estado: comparador de 3 escenarios, cálculo combinado API+Worker, ADR-007 y plantilla de mediciones verificados offline; corridas reales pendientes.**
-Faltan las corridas reales en vivo contra `block7_benchmark_test` (Docker Desktop detenido y base aislada local aún no configurada), por lo que [mediciones](mediciones.md) conserva valores pendientes (`—`) sin fabricar resultados.
+**Estado: comparador de 3 escenarios, carrera principal sostenida (`>= 30 s`), ADR-007 y evidencia real en [mediciones](mediciones.md) completados.**
 
 Volver al [checklist](block-7-checklist.md) o consultar [ADR-007](adr/ADR-007-cola-recalificacion.md).
 
@@ -21,4 +20,4 @@ Volver al [checklist](block-7-checklist.md) o consultar [ADR-007](adr/ADR-007-co
 ## Criterios de cierre de la etapa 5
 
 - [x] Comparador de los 3 escenarios, agregación de recursos API+Worker, pruebas y ADR-007 implementados y verificados offline.
-- [ ] Ejecutar `node scripts/performance/stage5-compare.js --run` contra `block7_benchmark_test` (3 repeticiones por escenario) y volcar los resultados reales en [mediciones](mediciones.md).
+- [x] Ejecutar `node scripts/performance/stage5-compare.js --run` contra `block7_benchmark_test` (3 repeticiones por escenario) y volcar los resultados reales en [mediciones](mediciones.md).
