@@ -1,10 +1,10 @@
 # Decisiones de arquitectura
 
-La lista indica qué documentos están redactados. El estado de cada decisión figura en su ADR.
+Documentos de decisiones; el estado de aprobación corresponde al equipo.
 
-- [ ] ADR-001
-- [ ] ADR-002
-- [x] [ADR-003 — JWT y autorización](ADR-003-jwt-y-autorizacion.md)
+- [x] [ADR-001: ESM](001-esm.md)
+- [x] [ADR-002: PostgreSQL y SQL directo](002-postgresql-sql.md)
+- [ ] ADR-003
 - [ ] ADR-004
 - [ ] ADR-005
 - [x] [ADR-006 — AI Gateway](ADR-006-ai-gateway.md)
