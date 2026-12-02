@@ -229,11 +229,9 @@ GitHub Actions ejecuta tres jobs independientes en cada push y pull request.
 Los resultados aparecen en la pestaña **Actions** del repositorio.
 
 - **Express y PostgreSQL.** Con el Compose anterior en marcha, ejecutar
-  `docker compose exec -T -e RUN_CAPTURE_DB_TESTS=1 -e RUN_USERS_DB_TESTS=1 core-api npm test`.
-  Los dos indicadores habilitan las pruebas de base de datos de captación y
-  usuarios. Usar una base de prueba. Para probar leads mientras su PR siga
-  abierto, ejecutar los pasos de Compose desde un clon temporal de
-  `codex/etapa2-esquema-leads` para incluir la migración 005.
+  `docker compose exec -T -e RUN_CAPTURE_DB_TESTS=1 -e RUN_USERS_DB_TESTS=1 core-api npm test`
+  (o `RUN_DB_TESTS=1 npm run test:all` contra una base aislada cuyo nombre termine en `_test`).
+- **Worker de recalificación masiva.** La API acepta el trabajo (`POST /leads/requalification-jobs` → `202`) y un proceso separado procesa `requalification_tasks`: ejecutar `npm run worker` desde `express/` (o `docker compose exec -T core-api npm run worker` sobre el entorno Compose).
 - **Django.** Desde `python/`, ejecutar `python -m pip install -r requirements.txt`
   y `python -m unittest discover -s tests -v` con Python 3.13.
 - **Contratos T4.** Desde la raíz, ejecutar
@@ -307,12 +305,12 @@ el servidor. Cambiar un ID no concede acceso a recursos ajenos.
 Las contraseñas nuevas utilizan Argon2id (19456KiB,2iteraciones,1vía,32bytes y
 salt aleatorio). Las cuentas scrypt existentes conservan la verificación; no se
 fuerza un cambio ni se realiza migración automática en este bloque.
-Los límites de login, IA y captación pública devuelven429 y datos de reintento.
+Los límites de login, IA y captación pública devuelven 429 y datos de reintento.
 Son contadores locales por proceso: varias réplicas requieren un almacén compartido
 y topología de proxies verificada. CORS permite solo orígenes explícitos y no
 sustituye autenticación. El frontend conserva su proxy de mismo origen `/api`.
 
-Auditoría de producción:0vulnerabilidades. Auditoría completa:2moderadas de
-desarrollo (glob/minimatch de migraciones),0altas/0críticas. No se presentan las
+Auditoría de producción: 0 vulnerabilidades. Auditoría completa: 2 moderadas de
+desarrollo (glob/minimatch de migraciones), 0 altas/0 críticas. No se presentan las
 moderadas como resueltas. Consulte [la guía de seguridad](express/docs/security.md)
 y [el informe del bloque5](docs/security-review.md) para configuración y límites.

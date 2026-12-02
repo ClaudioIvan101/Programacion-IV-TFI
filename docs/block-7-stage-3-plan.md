@@ -1,7 +1,7 @@
 # Bloque 7: etapa 3 — Recalificación masiva ingenua
 
-**Estado: implementación, pruebas de corrección/concurrencia y arnés de 3 repeticiones verificados offline; corridas reales pendientes.**
-Faltan las corridas previas de referencia (Etapa 2) y las 3 corridas reales de Etapa 3 contra la base PostgreSQL aislada (`block7_benchmark_test`), dado que Docker Desktop no está en ejecución y la instancia PostgreSQL local no tiene configurada esa base dedicada.
+**Estado: implementada, probada y medida con 3 repeticiones reales en PostgreSQL 16 aislado.**
+Los resultados reales sobre `2.000` leads con tráfico de chat simultáneo constan en [mediciones](mediciones.md).
 
 Volver al [checklist](block-7-checklist.md), al [plan de la etapa 1](block-7-stage-1-plan.md) o al [plan de la etapa 2](block-7-stage-2-plan.md).
 
@@ -30,4 +30,4 @@ node scripts/performance/stage3-naive.js --run
 - [x] Procesamiento ingenuo directo en el proceso de la API implementado reutilizando `scoreLead` y la persistencia existente.
 - [x] Pruebas de corrección sobre los 2.000 leads, fallos explícitos, idempotencia y preservación de conversaciones activas aprobadas offline.
 - [x] Arnés de 3 repeticiones simultáneas y comparación con línea base validados offline.
-- [ ] Referencia real de etapa 2 volcada en [mediciones](mediciones.md) y 3 corridas reales de etapa 3 ejecutadas y contrastadas contra PostgreSQL aislado.
+- [x] Referencia real de etapa 2 volcada en [mediciones](mediciones.md) y 3 corridas reales de etapa 3 ejecutadas y contrastadas contra PostgreSQL aislado.

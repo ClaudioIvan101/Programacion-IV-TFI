@@ -1,7 +1,7 @@
 # Bloque 7: etapa 4 — Cola y worker con concurrencia acotada
 
-**Estado: migración, API asíncrona, worker separado con `SKIP LOCKED`, recuperación, instrumentación, pruebas adversas y arnés verificados offline; corridas reales pendientes.**
-Faltan las corridas reales contra la base PostgreSQL aislada (`block7_benchmark_test`), dado que Docker Desktop está detenido y la instancia local no tiene esa base dedicada configurada.
+**Estado: implementada, probada y medida con 3 repeticiones reales en PostgreSQL 16 aislado y worker separado.**
+Los 2.000 leads por repetición se completaron con 0 errores y quedaron volcados en [mediciones](mediciones.md).
 
 Volver al [checklist](block-7-checklist.md), al [plan de la etapa 2](block-7-stage-2-plan.md) o al [plan de la etapa 3](block-7-stage-3-plan.md).
 
@@ -32,4 +32,4 @@ node scripts/performance/stage4-queue.js --run
 - [x] Persistencia en PostgreSQL (`013_create_requalification_queue.sql`), aceptación `202` y progreso protegido implementados.
 - [x] Worker separado (`src/worker.js`) con `SKIP LOCKED`, concurrencia acotada, reintentos `250/1000 ms`, recuperación de lease e instrumentación completos.
 - [x] Pruebas unitarias, de integración y adversas aprobadas offline.
-- [ ] Corridas reales de los 2.000 leads con PostgreSQL aislado y worker separado verificadas en vivo.
+- [x] Corridas reales de los 2.000 leads con PostgreSQL aislado y worker separado verificadas en vivo.

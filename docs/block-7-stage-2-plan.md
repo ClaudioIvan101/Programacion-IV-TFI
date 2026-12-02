@@ -1,10 +1,7 @@
 # Bloque 7: etapa 2 — Instrumentación y línea base
 
-**Estado: instrumentación y arnés verificados offline; corridas reales pendientes.**
-Falta contar con el destino PostgreSQL aislado (`block7_benchmark_test`) para
-verificar la restauración real de la etapa 1 y ejecutar las 3 repeticiones de
-referencia (sin recalificación masiva). Docker Desktop no está en ejecución en
-esta máquina.
+**Estado: implementada y medida con 3 repeticiones reales en PostgreSQL 16 aislado.**
+Las corridas de referencia quedaron registradas el 2 de diciembre de 2026 en [mediciones](mediciones.md).
 
 Volver al [checklist](block-7-checklist.md) o al [plan de la etapa 1](block-7-stage-1-plan.md).
 
@@ -57,5 +54,5 @@ node scripts/performance/stage2-baseline.js --run
 
 - [x] Instrumentación HTTP, Node (`monitorEventLoopDelay`), PostgreSQL y Gateway implementada y probada en unidad/integración.
 - [x] Guion k6 y arnés de 3 repeticiones validados offline (`k6 inspect` y pruebas de aislamiento).
-- [ ] Destino PostgreSQL aislado verificado en vivo y restauración probada (cierra también el pendiente de la etapa 1).
-- [ ] Las 3 corridas reales de línea base ejecutadas y resumidas en [mediciones](mediciones.md).
+- [x] Destino PostgreSQL aislado verificado en vivo y restauración probada (cierra también el pendiente de la etapa 1).
+- [x] Las 3 corridas reales de línea base ejecutadas y resumidas en [mediciones](mediciones.md).

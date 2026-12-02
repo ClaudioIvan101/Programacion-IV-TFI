@@ -1,0 +1,445 @@
+{
+  "baseline": {
+    "scenario": "baseline",
+    "repetitions": 3,
+    "chatLatencyMs": {
+      "p50": 775,
+      "p95": 1900.7,
+      "p99": 2234.71
+    },
+    "httpLatencyMs": {
+      "p50": 67.82,
+      "p95": 951.2,
+      "p99": 1705.13
+    },
+    "requestsPerSecond": 1.5,
+    "chatErrorRate": 0,
+    "eventLoopDelayP95Ms": 20.87,
+    "rssPeakMiB": 79.61,
+    "postgresPoolWaitP95Ms": 0.15,
+    "postgresQueryP95Ms": 76.42,
+    "batchDurationMs": null,
+    "batchLeadsPerSecond": null,
+    "apiCpuMs": 1750,
+    "apiEventLoopP99Ms": 33.01,
+    "apiEventLoopMaxMs": 76.68,
+    "worker": null,
+    "combinedResources": {
+      "totalCpuMs": 1750,
+      "totalRssPeakMiB": 79.61
+    },
+    "outcomes": {
+      "httpServerErrorsTotal": 0,
+      "httpClientErrorsTotal": 0,
+      "rateLimited429Total": 0,
+      "timeoutsTotal": 0,
+      "persistenceMismatchesTotal": 0,
+      "droppedIterationsTotal": 0
+    },
+    "postgresStats": {
+      "xactCommitMedian": 464,
+      "xactRollbackMedian": 0,
+      "deadlocksTotal": 0,
+      "workerPoolWaitP95Ms": null,
+      "workerQueryP95Ms": null
+    },
+    "gateway": {
+      "durationP95Ms": 219.71,
+      "errorsTotal": 0
+    },
+    "perRun": [
+      {
+        "repetition": 1,
+        "elapsedMs": 60005,
+        "measuredTurns": 30,
+        "chatP50Ms": 766.5,
+        "chatP95Ms": 1274.15,
+        "chatP99Ms": 1327.34,
+        "chatErrorRate": 0,
+        "eventLoopP95Ms": 20.92,
+        "eventLoopP99Ms": 33.01,
+        "eventLoopMaxMs": 76.68,
+        "apiCpuMs": 1750,
+        "apiRssMiB": 98.35,
+        "workerCpuMs": 0,
+        "workerRssMiB": 0,
+        "batchDurationMs": null,
+        "leadsPerSecond": null,
+        "finishedWithinMeasuredWindow": null,
+        "persistedQualifications": null
+      },
+      {
+        "repetition": 2,
+        "elapsedMs": 60003,
+        "measuredTurns": 30,
+        "chatP50Ms": 775,
+        "chatP95Ms": 1919,
+        "chatP99Ms": 2234.71,
+        "chatErrorRate": 0,
+        "eventLoopP95Ms": 20.87,
+        "eventLoopP99Ms": 32.59,
+        "eventLoopMaxMs": 63.64,
+        "apiCpuMs": 1907,
+        "apiRssMiB": 79.61,
+        "workerCpuMs": 0,
+        "workerRssMiB": 0,
+        "batchDurationMs": null,
+        "leadsPerSecond": null,
+        "finishedWithinMeasuredWindow": null,
+        "persistedQualifications": null
+      },
+      {
+        "repetition": 3,
+        "elapsedMs": 60023,
+        "measuredTurns": 30,
+        "chatP50Ms": 847.5,
+        "chatP95Ms": 1900.7,
+        "chatP99Ms": 2389.63,
+        "chatErrorRate": 0,
+        "eventLoopP95Ms": 19.68,
+        "eventLoopP99Ms": 34.01,
+        "eventLoopMaxMs": 82.77,
+        "apiCpuMs": 1578,
+        "apiRssMiB": 71.64,
+        "workerCpuMs": 0,
+        "workerRssMiB": 0,
+        "batchDurationMs": null,
+        "leadsPerSecond": null,
+        "finishedWithinMeasuredWindow": null,
+        "persistedQualifications": null
+      }
+    ]
+  },
+  "naive": {
+    "scenario": "naive",
+    "repetitions": 3,
+    "chatLatencyMs": {
+      "p50": 964,
+      "p95": 1931.8,
+      "p99": 2553.52
+    },
+    "httpLatencyMs": {
+      "p50": 95.55,
+      "p95": 1226.82,
+      "p99": 1870.87
+    },
+    "requestsPerSecond": 1.5,
+    "chatErrorRate": 0,
+    "eventLoopDelayP95Ms": 20.69,
+    "rssPeakMiB": 90.22,
+    "postgresPoolWaitP95Ms": 0.12,
+    "postgresQueryP95Ms": 75.68,
+    "batchDurationMs": 116410,
+    "batchLeadsPerSecond": 17.18,
+    "apiCpuMs": 2907,
+    "apiEventLoopP99Ms": 22.64,
+    "apiEventLoopMaxMs": 62.23,
+    "worker": null,
+    "combinedResources": {
+      "totalCpuMs": 2907,
+      "totalRssPeakMiB": 90.22
+    },
+    "outcomes": {
+      "httpServerErrorsTotal": 0,
+      "httpClientErrorsTotal": 0,
+      "rateLimited429Total": 0,
+      "timeoutsTotal": 0,
+      "persistenceMismatchesTotal": 0,
+      "droppedIterationsTotal": 0
+    },
+    "postgresStats": {
+      "xactCommitMedian": 2477,
+      "xactRollbackMedian": 0,
+      "deadlocksTotal": 0,
+      "workerPoolWaitP95Ms": null,
+      "workerQueryP95Ms": null
+    },
+    "gateway": {
+      "durationP95Ms": 257.1,
+      "errorsTotal": 0
+    },
+    "perRun": [
+      {
+        "repetition": 1,
+        "elapsedMs": 59990,
+        "measuredTurns": 30,
+        "chatP50Ms": 948.5,
+        "chatP95Ms": 2026.05,
+        "chatP99Ms": 2280.02,
+        "chatErrorRate": 0,
+        "eventLoopP95Ms": 20.66,
+        "eventLoopP99Ms": 22.27,
+        "eventLoopMaxMs": 82.12,
+        "apiCpuMs": 3532,
+        "apiRssMiB": 94.52,
+        "workerCpuMs": 0,
+        "workerRssMiB": 0,
+        "batchDurationMs": 116410,
+        "leadsPerSecond": 17.18,
+        "finishedWithinMeasuredWindow": false,
+        "persistedQualifications": 2000
+      },
+      {
+        "repetition": 2,
+        "elapsedMs": 60017,
+        "measuredTurns": 30,
+        "chatP50Ms": 964,
+        "chatP95Ms": 1931.8,
+        "chatP99Ms": 2553.52,
+        "chatErrorRate": 0,
+        "eventLoopP95Ms": 20.69,
+        "eventLoopP99Ms": 22.64,
+        "eventLoopMaxMs": 62.23,
+        "apiCpuMs": 2907,
+        "apiRssMiB": 83.8,
+        "workerCpuMs": 0,
+        "workerRssMiB": 0,
+        "batchDurationMs": 120817,
+        "leadsPerSecond": 16.55,
+        "finishedWithinMeasuredWindow": false,
+        "persistedQualifications": 2000
+      },
+      {
+        "repetition": 3,
+        "elapsedMs": 59996,
+        "measuredTurns": 30,
+        "chatP50Ms": 1007,
+        "chatP95Ms": 1884.9,
+        "chatP99Ms": 2688.22,
+        "chatErrorRate": 0,
+        "eventLoopP95Ms": 20.71,
+        "eventLoopP99Ms": 23.17,
+        "eventLoopMaxMs": 59.47,
+        "apiCpuMs": 2484,
+        "apiRssMiB": 90.22,
+        "workerCpuMs": 0,
+        "workerRssMiB": 0,
+        "batchDurationMs": 108256,
+        "leadsPerSecond": 18.47,
+        "finishedWithinMeasuredWindow": false,
+        "persistedQualifications": 2000
+      }
+    ]
+  },
+  "queued": {
+    "scenario": "queued",
+    "repetitions": 3,
+    "chatLatencyMs": {
+      "p50": 1102,
+      "p95": 1840.4,
+      "p99": 2263.36
+    },
+    "httpLatencyMs": {
+      "p50": 117.85,
+      "p95": 1150.88,
+      "p99": 1938.06
+    },
+    "requestsPerSecond": 2.3,
+    "chatErrorRate": 0,
+    "eventLoopDelayP95Ms": 19.97,
+    "rssPeakMiB": 82.39,
+    "postgresPoolWaitP95Ms": 0.14,
+    "postgresQueryP95Ms": 90.75,
+    "batchDurationMs": 146109,
+    "batchLeadsPerSecond": 13.69,
+    "apiCpuMs": 2235,
+    "apiEventLoopP99Ms": 24.97,
+    "apiEventLoopMaxMs": 54.46,
+    "worker": {
+      "cpuMs": 11812,
+      "rssPeakMiB": 57.09,
+      "eventLoopDelayP95Ms": 20.63,
+      "eventLoopDelayP99Ms": 22.61,
+      "eventLoopDelayMaxMs": 57.51,
+      "queueWaitP95Ms": 140539,
+      "taskDurationP95Ms": 491.12,
+      "completedCount": 2000
+    },
+    "combinedResources": {
+      "totalCpuMs": 14047,
+      "totalRssPeakMiB": 139.48
+    },
+    "outcomes": {
+      "httpServerErrorsTotal": 0,
+      "httpClientErrorsTotal": 0,
+      "rateLimited429Total": 0,
+      "timeoutsTotal": 0,
+      "persistenceMismatchesTotal": 0,
+      "droppedIterationsTotal": 0
+    },
+    "postgresStats": {
+      "xactCommitMedian": 5514,
+      "xactRollbackMedian": 0,
+      "deadlocksTotal": 0,
+      "workerPoolWaitP95Ms": 0.11,
+      "workerQueryP95Ms": 84.44
+    },
+    "gateway": {
+      "durationP95Ms": 264.93,
+      "errorsTotal": 0
+    },
+    "perRun": [
+      {
+        "repetition": 1,
+        "elapsedMs": 60000,
+        "measuredTurns": 30,
+        "chatP50Ms": 990.5,
+        "chatP95Ms": 1673.7,
+        "chatP99Ms": 2357.88,
+        "chatErrorRate": 0,
+        "eventLoopP95Ms": 20.09,
+        "eventLoopP99Ms": 29.67,
+        "eventLoopMaxMs": 43.25,
+        "apiCpuMs": 2485,
+        "apiRssMiB": 99.23,
+        "workerCpuMs": 11281,
+        "workerRssMiB": 56.49,
+        "batchDurationMs": 146109,
+        "leadsPerSecond": 13.69,
+        "finishedWithinMeasuredWindow": false,
+        "persistedQualifications": 2000
+      },
+      {
+        "repetition": 2,
+        "elapsedMs": 59996,
+        "measuredTurns": 30,
+        "chatP50Ms": 1233,
+        "chatP95Ms": 1840.4,
+        "chatP99Ms": 2192.42,
+        "chatErrorRate": 0,
+        "eventLoopP95Ms": 19.82,
+        "eventLoopP99Ms": 23.56,
+        "eventLoopMaxMs": 54.46,
+        "apiCpuMs": 1985,
+        "apiRssMiB": 81.61,
+        "workerCpuMs": 11812,
+        "workerRssMiB": 57.41,
+        "batchDurationMs": 142146,
+        "leadsPerSecond": 14.07,
+        "finishedWithinMeasuredWindow": false,
+        "persistedQualifications": 2000
+      },
+      {
+        "repetition": 3,
+        "elapsedMs": 60006,
+        "measuredTurns": 30,
+        "chatP50Ms": 1102,
+        "chatP95Ms": 1966.1,
+        "chatP99Ms": 2263.36,
+        "chatErrorRate": 0,
+        "eventLoopP95Ms": 19.97,
+        "eventLoopP99Ms": 24.97,
+        "eventLoopMaxMs": 56.43,
+        "apiCpuMs": 2235,
+        "apiRssMiB": 82.39,
+        "workerCpuMs": 11954,
+        "workerRssMiB": 57.09,
+        "batchDurationMs": 148943,
+        "leadsPerSecond": 13.43,
+        "finishedWithinMeasuredWindow": false,
+        "persistedQualifications": 2000
+      }
+    ]
+  },
+  "race": {
+    "repetitions": 3,
+    "httpLatencyMs": {
+      "p50": 310.04,
+      "p95": 807.2,
+      "p99": 1396.79
+    },
+    "pairLatencyMs": {
+      "p50": 320,
+      "p95": 696.8,
+      "p99": 1281.76
+    },
+    "requestsPerSecond": 1,
+    "eventLoopDelayP95Ms": 17.25,
+    "eventLoopDelayP99Ms": 21.99,
+    "eventLoopDelayMaxMs": 41.48,
+    "cpuMs": 1266,
+    "rssPeakMiB": 83.23,
+    "postgresPoolWaitP95Ms": 0.14,
+    "postgresQueryP95Ms": 46.24,
+    "outcomes": {
+      "status200Total": 69,
+      "conflicts409Total": 33,
+      "rateLimited429Total": 0,
+      "serverErrors5xxTotal": 0,
+      "timeoutsTotal": 0,
+      "droppedIterationsTotal": 0,
+      "unexpectedErrorRateMax": 0
+    },
+    "perRun": [
+      {
+        "repetition": 1,
+        "elapsedMs": 33999,
+        "waves": 17,
+        "httpP50Ms": 310.04,
+        "httpP95Ms": 480.01,
+        "httpP99Ms": 752.02,
+        "status200": 23,
+        "conflicts409": 11,
+        "eventLoopP99Ms": 21.35,
+        "eventLoopMaxMs": 41.48,
+        "cpuMs": 1360,
+        "rssMiB": 86.11,
+        "persistedPairs": 23
+      },
+      {
+        "repetition": 2,
+        "elapsedMs": 33968,
+        "waves": 17,
+        "httpP50Ms": 333.57,
+        "httpP95Ms": 807.2,
+        "httpP99Ms": 1396.79,
+        "status200": 23,
+        "conflicts409": 11,
+        "eventLoopP99Ms": 23.67,
+        "eventLoopMaxMs": 76.35,
+        "cpuMs": 1266,
+        "rssMiB": 80.51,
+        "persistedPairs": 23
+      },
+      {
+        "repetition": 3,
+        "elapsedMs": 33952,
+        "waves": 17,
+        "httpP50Ms": 291.2,
+        "httpP95Ms": 808.43,
+        "httpP99Ms": 1403.08,
+        "status200": 23,
+        "conflicts409": 11,
+        "eventLoopP99Ms": 21.99,
+        "eventLoopMaxMs": 39.26,
+        "cpuMs": 891,
+        "rssMiB": 83.23,
+        "persistedPairs": 23
+      }
+    ]
+  },
+  "deltas": {
+    "naiveVsBaseline": {
+      "chatP95Ms": 31.1,
+      "eventLoopP95Ms": -0.18,
+      "totalRssMiB": 10.61
+    },
+    "queuedVsNaive": {
+      "chatP95Ms": -91.4,
+      "eventLoopP95Ms": -0.72,
+      "batchDurationMs": 29699,
+      "leadsPerSecond": -3.49,
+      "totalCpuMs": 11140,
+      "totalRssMiB": 49.26
+    }
+  },
+  "conclusions": [
+    "La latencia p95 del chat bajó 91.4 ms con cola/worker frente a la versión ingenua (1931.8 ms → 1840.4 ms).",
+    "Respecto de la referencia sin lote (1900.7 ms p95), el desvío con cola fue -60.3 ms.",
+    "Lag del event loop en API (p99 / máx): referencia 33.01 / 76.68 ms, ingenua 22.64 / 62.23 ms, cola 24.97 / 54.46 ms.",
+    "Duración del lote de 2.000 leads: ingenua 116410 ms (17.18 leads/s) vs. cola/worker 146109 ms (13.69 leads/s; diferencia +29699 ms).",
+    "Costo combinado API + Worker: 139.48 MiB RSS y 14047 ms CPU (+49.26 MiB RSS frente a API ingenua por sostener el proceso separado del worker).",
+    "Carrera principal (3 repeticiones sostenidas): latencia HTTP p95 807.2 ms (p99 1396.79 ms), lag event loop p99/máx 21.99 / 41.48 ms, con 69 respuestas 200, 33 conflictos 409, 0 errores 5xx y 0 mensajes duplicados.",
+    "Contraste con hipótesis de carrera: la latencia p95 superó el objetivo previo de 250 ms (807.2 ms) por el costo real de bloqueo `FOR UPDATE OF l`, llamadas al gateway controlado de 100 ms y round-trips a PostgreSQL en contenedor."
+  ]
+}

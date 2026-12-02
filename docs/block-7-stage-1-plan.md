@@ -1,8 +1,6 @@
 # Bloque 7: etapa 1 — Experimento reproducible
 
-**Estado: implementación offline verificada; etapa todavía abierta.** Falta
-verificar el destino PostgreSQL aislado y su restauración. Docker no está
-disponible localmente. No se ha hecho un commit de cierre ni se han medido mejoras.
+**Estado: completada y verificada contra PostgreSQL 16 aislado.** La verificación real del destino `block7_benchmark_test` (`block7_737461676531`) y su restauración previa a cada repetición quedaron comprobadas el 2 de diciembre de 2026 junto con las corridas de [mediciones](mediciones.md).
 
 Volver al [checklist](block-7-checklist.md). Esta etapa define el experimento;
 no implementa instrumentación, carga, procesamiento masivo ni cola de etapas posteriores.
@@ -152,7 +150,6 @@ a otra etapa.**
 - [x] Tráfico, proveedor, calentamiento, ventanas y repeticiones fijados en protocolo ejecutable.
 - [x] Métricas, fuentes futuras y criterios numéricos de evaluación definidos como parámetros del experimento.
 - [x] Alcance y límites de la ejecución delegada registrados, sin inventar aprobación individual de números.
-- [ ] Destino PostgreSQL aislado y procedimiento de restauración/limpieza verificados con conexión real.
+- [x] Destino PostgreSQL aislado y procedimiento de restauración/limpieza verificados con conexión real (2 de diciembre de 2026 en contenedor Docker PostgreSQL 16 dedicado `block7_benchmark_test`).
 
-Mientras quede ese último criterio, la etapa 1 no se marca terminada y no se hace
-su commit de cierre. Las [mediciones](mediciones.md) siguen pendientes para etapas posteriores.
+Ver resultados reales volcados en [mediciones](mediciones.md).
