@@ -82,6 +82,23 @@ export function createPostgresQualificationRepository(pool) {
       return rows;
     },
 
+    async getRuleSet(version) {
+      const { rows: [ruleSet] } = await pool.query(
+        `SELECT ${ruleSetColumns}
+         FROM lead_scoring_rule_sets
+         WHERE version = $1`,
+        [version],
+      );
+      return ruleSet ?? null;
+    },
+
+    async listLeadIdsForRequalification() {
+      const { rows } = await pool.query(
+        'SELECT id FROM leads ORDER BY created_at ASC, id ASC',
+      );
+      return rows.map((row) => row.id);
+    },
+
     async activateRuleSet(version) {
       return inTransaction(pool, async (client) => {
         const { rows: [existing] } = await client.query(

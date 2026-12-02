@@ -247,21 +247,70 @@ export function scoreLead(lead, { threshold, discardThreshold = null, rules }) {
   return { decision, score, breakdown };
 }
 
+function assertValidRuleSetVersion(version) {
+  if (!Number.isInteger(version) || version < 1 || version > 2_147_483_647) {
+    throw new InvalidRuleSetError('Versión de reglas inválida.');
+  }
+}
+
+function classifyRequalificationFailure(error) {
+  if (error?.code === '23514') return 'INVALID_QUALIFICATION_DATA';
+  if (error instanceof InvalidRuleSetError) return 'INVALID_RULE_SET';
+  return 'REQUALIFICATION_FAILED';
+}
+
 export function makeQualificationUseCases({ qualificationRepository }) {
   return {
     publishRuleSet: async (input) => qualificationRepository.createRuleSet(validateRuleSet(input)),
     listRuleSets: async () => qualificationRepository.listRuleSets(),
     activateRuleSet: async (version) => {
-      if (!Number.isInteger(version) || version < 1 || version > 2_147_483_647) {
-        throw new InvalidRuleSetError('Versión de reglas inválida.');
-      }
+      assertValidRuleSetVersion(version);
       return qualificationRepository.activateRuleSet?.(version) ?? null;
     },
     qualifyLead: async (leadId, ruleSetVersion) => {
-      if (!Number.isInteger(ruleSetVersion) || ruleSetVersion < 1 || ruleSetVersion > 2_147_483_647) {
-        throw new InvalidRuleSetError('Versión de reglas inválida.');
-      }
+      assertValidRuleSetVersion(ruleSetVersion);
       return qualificationRepository.recordQualification(leadId, ruleSetVersion, scoreLead);
+    },
+    requalifyLeads: async (ruleSetVersion) => {
+      assertValidRuleSetVersion(ruleSetVersion);
+      const ruleSet = await qualificationRepository.getRuleSet(ruleSetVersion);
+      if (!ruleSet) return null;
+
+      const startedAt = Date.now();
+      const leadIds = await qualificationRepository.listLeadIdsForRequalification();
+      const decisions = { qualified: 0, review: 0, not_qualified: 0, pending: 0 };
+      const failures = [];
+      let succeeded = 0;
+
+      // Procesamiento ingenuo y secuencial dentro del proceso de la API, sin cola ni worker.
+      for (const leadId of leadIds) {
+        try {
+          const qualification = await qualificationRepository.recordQualification(leadId, ruleSetVersion, scoreLead);
+          if (!qualification) {
+            failures.push({ leadId, code: 'LEAD_OR_RULE_SET_NOT_FOUND' });
+            continue;
+          }
+          succeeded += 1;
+          if (Object.hasOwn(decisions, qualification.decision)) {
+            decisions[qualification.decision] += 1;
+          }
+        } catch (error) {
+          failures.push({ leadId, code: classifyRequalificationFailure(error) });
+        }
+      }
+
+      const failed = failures.length;
+      return {
+        ruleSetVersion,
+        status: failed > 0 ? 'completed_with_failures' : 'completed',
+        total: leadIds.length,
+        processed: succeeded + failed,
+        succeeded,
+        failed,
+        decisions,
+        failures,
+        durationMs: Math.max(0, Date.now() - startedAt),
+      };
     },
     listQualifications: async (leadId, actor) => qualificationRepository.listQualifications(leadId, actor),
   };

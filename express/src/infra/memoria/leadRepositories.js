@@ -131,6 +131,8 @@ export function createMemoryLeadRepositories(state) {
       ruleSets.set(row.version, row); return clone(row);
     },
     async listRuleSets() { return clone([...ruleSets.values()].sort((a, b) => b.version - a.version)); },
+    async getRuleSet(version) { const row = ruleSets.get(version); return row ? clone(row) : null; },
+    async listLeadIdsForRequalification() { return [...leads.values()].sort(ascending).map((lead) => lead.id); },
     async activateRuleSet(version) {
       const row = ruleSets.get(version); if (!row) return null;
       for (const other of ruleSets.values()) if (other.status === 'active' && other !== row) other.status = 'archived';
