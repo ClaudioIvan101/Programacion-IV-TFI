@@ -48,10 +48,13 @@ test('registers leads and returns the original chat turn response', async () => 
   await api.createLead(lead, registrationId);
   assert.deepEqual(await api.sendMessage('conversation-id', 'Hola'), turn);
   await api.createForm(' Alquileres ');
+  const turnKey = requests[2][4];
+  assert.match(turnKey, /^[0-9a-f-]{36}$/);
+  assert.notEqual(turnKey, registrationId);
   assert.deepEqual(requests, [
     ['/api/leads', 'POST', 'Bearer demo-token', lead, registrationId],
     ['/api/leads', 'POST', 'Bearer demo-token', lead, registrationId],
-    ['/api/conversations/conversation-id/turn', 'POST', 'Bearer demo-token', { content: 'Hola' }, undefined],
+    ['/api/conversations/conversation-id/turn', 'POST', 'Bearer demo-token', { content: 'Hola' }, turnKey],
     ['/api/forms', 'POST', 'Bearer demo-token', { name: 'Alquileres' }, undefined],
   ]);
 });
@@ -64,4 +67,17 @@ test('401 ends the session, while a 503 in chat explains the assistant dependenc
   assert.equal(expired, 1);
   const offline = dashboardApi('demo-token', () => {}, async () => new Response(null, { status: 503 }));
   await assert.rejects(() => offline.sendMessage('conversation-id', 'Hola'), /asistente.*no está disponible/i);
+});
+
+test('reintenta un fallo de transporte del turno con la misma clave de idempotencia', async () => {
+  const keys = [];
+  const api = dashboardApi('test-token', () => {}, async (_url, options) => {
+    keys.push(options.headers['Idempotency-Key']);
+    if (keys.length === 1) throw new TypeError('sin respuesta');
+    return Response.json({ assistantMessage: 'ok' });
+  });
+  assert.deepEqual(await api.sendMessage('conversation', 'Hola'), { assistantMessage: 'ok' });
+  assert.equal(keys.length, 2);
+  assert.match(keys[0], /^[0-9a-f-]{36}$/);
+  assert.equal(keys[1], keys[0]);
 });

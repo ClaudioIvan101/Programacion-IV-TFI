@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { HttpError } from '../http/HttpError.js';
 import { InvalidQualificationDataError } from '../domain/leads/applyQualificationData.js';
 import { validateRuleSet, InvalidRuleSetError } from '../domain/leads/qualifyLead.js';
 import { requireUserRole } from '../middlewares/requireUserRole.js';
@@ -38,13 +39,13 @@ export function createQualificationRouter({
   const protect = requireUserRole(authenticate ?? (async () => null), 'administrador');
   const readHistory = requireUserRole(authenticate ?? (async () => null), 'administrador', 'supervisor', 'vendedor');
   const validateRuleSetBody = (req, res, next) => {
-    if (Object.keys(req.query).length) return res.status(400).json({ error: 'Datos inválidos.' });
-    if (!req.is('application/json')) return res.status(415).json({ error: 'El cuerpo debe enviarse como application/json.' });
+    if (Object.keys(req.query).length) throw new HttpError(400, 'Datos inválidos.');
+    if (!req.is('application/json')) throw new HttpError(415, 'El cuerpo debe enviarse como application/json.');
     try {
       res.locals.ruleSet = validateRuleSet(req.body);
       return next();
     } catch (error) {
-      if (error instanceof InvalidRuleSetError) return res.status(400).json({ error: error.message });
+      if (error instanceof InvalidRuleSetError) throw new HttpError(400, error.message);
       throw error;
     }
   };
@@ -52,23 +53,24 @@ export function createQualificationRouter({
   // Se valida la solicitud antes de delegar reglas de negocio y persistencia.
   const validate = (schema, handle) => async (req, res) => {
     if (Object.keys(req.query).length || Object.values(req.params).some((value) => !id.safeParse(value).success)) {
-      return res.status(400).json({ error: 'Datos inválidos.' });
+      throw new HttpError(400, 'Datos inválidos.');
     }
     if (!schema) return handle(req, res);
     if (req.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
-      return res.status(415).json({ error: 'El cuerpo debe enviarse como application/json.' });
+      throw new HttpError(415, 'El cuerpo debe enviarse como application/json.');
     }
     const body = schema.safeParse(req.body);
-    if (!body.success) return res.status(400).json({ error: 'Datos inválidos.' });
+    if (!body.success) throw new HttpError(400, 'Datos inválidos.');
     return handle(req, res, body.data);
   };
 
   async function saveFacts(req, res, data) {
     try {
       const result = await applyQualificationData({ ...req.params, data });
-      return result ? res.json(result) : res.status(404).json({ error: 'Lead o conversación no encontrados.' });
+      if (!result) throw new HttpError(404, 'Lead o conversación no encontrados.');
+      return res.json(result);
     } catch (error) {
-      if (error instanceof InvalidQualificationDataError) return res.status(400).json({ error: error.message });
+      if (error instanceof InvalidQualificationDataError) throw new HttpError(400, error.message);
       throw error;
     }
   }
@@ -86,34 +88,37 @@ export function createQualificationRouter({
       const ruleSet = await publishRuleSet(res.locals.ruleSet);
       return res.status(201).json(ruleSet);
     } catch (error) {
-      if (error instanceof InvalidRuleSetError) return res.status(400).json({ error: error.message });
+      if (error instanceof InvalidRuleSetError) throw new HttpError(400, error.message);
       throw error;
     }
   });
 
   router.post('/lead-scoring-rule-sets/:version/activate', protect, idempotency, async (req, res) => {
     if (Object.keys(req.query).length || !/^\d+$/.test(req.params.version)) {
-      return res.status(400).json({ error: 'Datos inválidos.' });
+      throw new HttpError(400, 'Datos inválidos.');
     }
     const version = Number(req.params.version);
     if (!Number.isInteger(version) || version < 1 || version > 2_147_483_647) {
-      return res.status(400).json({ error: 'Datos inválidos.' });
+      throw new HttpError(400, 'Datos inválidos.');
     }
     const activated = await activateRuleSet?.(version);
-    return activated ? res.json(activated) : res.status(404).json({ error: 'Versión de reglas no encontrada.' });
+    if (!activated) throw new HttpError(404, 'Versión de reglas no encontrada.');
+    return res.json(activated);
   });
 
   const qualificationRequest = z.strictObject({ ruleSetVersion: z.number().int().min(1).max(2_147_483_647) });
   router.post('/leads/:leadId/qualifications', protect, idempotency, validate(qualificationRequest, async (req, res, body) => {
     const result = await qualifyLead(req.params.leadId, body.ruleSetVersion);
-    return result ? res.status(201).json(result) : res.status(404).json({ error: 'Lead o versión de reglas no encontrados.' });
+    if (!result) throw new HttpError(404, 'Lead o versión de reglas no encontrados.');
+    return res.status(201).json(result);
   }));
 
   router.get('/leads/:leadId/qualifications', readHistory, validate(null, async (req, res) => {
     const actor = res.locals.actor;
-    if (actor.role === 'vendedor' && !await canAccessLead?.(req.params.leadId, actor)) return res.status(404).json({ error: 'Lead no encontrado.' });
+    if (actor.role === 'vendedor' && !await canAccessLead?.(req.params.leadId, actor)) throw new HttpError(404, 'Lead no encontrado.');
     const history = await listQualifications(req.params.leadId, actor);
-    return history ? res.json(history) : res.status(404).json({ error: 'Lead no encontrado.' });
+    if (!history) throw new HttpError(404, 'Lead no encontrado.');
+    return res.json(history);
   }));
 
   return router;

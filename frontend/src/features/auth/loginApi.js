@@ -1,3 +1,5 @@
+import { apiResponseError } from '../../apiResponseError.js';
+
 export async function requestLogin({ email = '', password }, fetcher = fetch) {
   let response;
   try {
@@ -10,9 +12,13 @@ export async function requestLogin({ email = '', password }, fetcher = fetch) {
     throw new Error('No se pudo conectar con el servidor. Inténtelo de nuevo.');
   }
 
-  if (response.status === 401) throw new Error('Credenciales incorrectas.');
-  if (response.status === 400) throw new Error('Revise el correo electrónico y la contraseña.');
-  if (!response.ok) throw new Error('El inicio de sesión no está disponible en este momento.');
+  if (!response.ok) {
+    const messages = {
+      400: 'Revise el correo electrónico y la contraseña.',
+      401: 'Credenciales incorrectas.',
+    };
+    throw await apiResponseError(response, 'El inicio de sesión no está disponible en este momento.', messages[response.status]);
+  }
 
   const session = await response.json().catch(() => null);
   if (!session?.accessToken || typeof session.accessToken !== 'string' ||

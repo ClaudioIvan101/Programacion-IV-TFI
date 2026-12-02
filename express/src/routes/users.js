@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { HttpError } from '../http/HttpError.js';
 import { DuplicateEmailError, InvalidUserError } from '../domain/users/createUser.js';
 import { requireUserRole } from '../middlewares/requireUserRole.js';
 
@@ -22,28 +23,29 @@ export function createUserRouter({ createUser, listUsers, getUserById, authentic
   // POST /users crea un usuario.
   router.post('/', idempotency, async (req, res) => {
     if (req.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
-      return res.status(415).json({ error: 'El cuerpo debe enviarse como application/json.' });
+      throw new HttpError(415, 'El cuerpo debe enviarse como application/json.');
     }
     const body = bodySchema.safeParse(req.body);
-    if (!body.success || !querySchema.safeParse(req.query).success) return res.status(400).json({ error: 'Datos inválidos.' });
+    if (!body.success || !querySchema.safeParse(req.query).success) throw new HttpError(400, 'Datos inválidos.');
     try {
       return res.status(201).json(await createUser(body.data));
     } catch (error) {
-      if (error instanceof DuplicateEmailError) return res.status(409).json({ error: 'El correo ya está registrado.' });
-      if (error instanceof InvalidUserError) return res.status(400).json({ error: 'Datos inválidos.' });
+      if (error instanceof DuplicateEmailError) throw new HttpError(409, 'El correo ya está registrado.');
+      if (error instanceof InvalidUserError) throw new HttpError(400, 'Datos inválidos.');
       throw error;
     }
   });
   // GET /users lista los usuarios.
   router.get('/', async (req, res) => {
-    if (!querySchema.safeParse(req.query).success) return res.status(400).json({ error: 'Datos inválidos.' });
+    if (!querySchema.safeParse(req.query).success) throw new HttpError(400, 'Datos inválidos.');
     return res.json(await listUsers());
   });
   // GET /users/:id busca un usuario por ID.
   router.get('/:id', async (req, res) => {
-    if (!idSchema.safeParse(req.params.id).success || !querySchema.safeParse(req.query).success) return res.status(400).json({ error: 'Datos inválidos.' });
+    if (!idSchema.safeParse(req.params.id).success || !querySchema.safeParse(req.query).success) throw new HttpError(400, 'Datos inválidos.');
     const user = await getUserById(req.params.id);
-    return user ? res.json(user) : res.status(404).json({ error: 'Usuario no encontrado.' });
+    if (!user) throw new HttpError(404, 'Usuario no encontrado.');
+    return res.json(user);
   });
   return router;
 }

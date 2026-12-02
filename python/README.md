@@ -65,7 +65,13 @@ try {
 
 Ejecute el lanzador desde la raíz, con las claves JWT de servicio ya generadas.
 Use datos sintéticos para la prueba de extremo a extremo: Gemini recibe el
-mensaje y contexto del turno. Pruebe «Quiero comprar, tengo 500 mil dólares»:
+último mensaje del lead y los campos acotados del contexto. Para probar extracción,
+use una línea con cada declaración:
+
+```text
+Operación: compra
+Presupuesto: 500000 USD
+```
 el chat debería proponer USD 500.000 sin inventar ubicación ni plazo.
 
 Django solicita JSON y valida el T4 localmente. Solo reintenta una respuesta

@@ -1,3 +1,4 @@
+import { assertHttpError } from '../helpers/assertHttpError.js';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { SignJWT, jwtVerify } from 'jose';
@@ -78,12 +79,12 @@ test('login rechaza datos inválidos y usa el mismo error para credenciales inco
   ]) {
     const response = await app.login(body);
     assert.equal(response.status, 401);
-    assert.deepEqual(await response.json(), { error: 'Credenciales inválidas.' });
+    await assertHttpError(response, 401, 'UNAUTHENTICATED', 'Credenciales inválidas.');
   }
   app.user.status = 'inactive';
   const inactive = await app.login();
   assert.equal(inactive.status, 401);
-  assert.deepEqual(await inactive.json(), { error: 'Credenciales inválidas.' });
+  await assertHttpError(inactive, 401, 'UNAUTHENTICATED', 'Credenciales inválidas.');
 });
 
 test('el middleware rechaza tokens vencidos o con identidad de otro servicio', async (t) => {

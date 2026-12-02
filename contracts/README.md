@@ -57,9 +57,9 @@ Límite del cuerpo: **100 KiB (102.400 bytes UTF-8)** antes de procesarlo; error
 
 | Campo | Significado |
 | --- | --- |
-| `data.assistant_message` | Mensaje conversacional propuesto, no vacío, máximo 2.000 caracteres. |
+| `data.assistant_message` | Mensaje seleccionado de un catálogo del servidor, no vacío, máximo 2.000 caracteres. Los ejemplos estáticos siguen ilustrando la forma del contrato. |
 | `data.extracted_data` | Datos conocidos/propuestos tras el turno, con la misma estructura compartida de `context`. Son declarados y deben validarse antes de incorporarlos al negocio. |
-| `data.summary` | Resumen propuesto del contexto, no vacío, máximo 2.000 caracteres. No convierte declaraciones en hechos verificados. |
+| `data.summary` | Texto de estado del servidor, no vacío, máximo 2.000 caracteres. Los datos declarados siguen sujetos a revisión comercial. |
 | `data.next_question_key` | `contacto`, `necesidades`, `presupuesto`, `urgencia` o `null`. Catálogo técnico inicial sujeto a revisión con T3. |
 | `data.missing_fields` | Lista sin duplicados de grupos básicos faltantes/incompletos, como máximo cuatro. |
 | `usage` | `input_tokens` y `output_tokens`: enteros no negativos informados por el proveedor futuro. Los ejemplos usan cero y no afirman consumo real. |
@@ -88,7 +88,7 @@ Esta tabla define comportamiento futuro: **T4 no implementa ni prueba una funci�
 
 No hay campos `score`, `puntaje`, `vendedor_id`, `estado`, herramientas o acciones. Los objetos están cerrados también en niveles internos. Se rechazan propiedades extra como `__proto__`; esto valida la forma del documento, no constituye una defensa completa contra prompt injection ni un análisis de seguridad de las aplicaciones.
 
-Las inferencias deben contrastarse con el contexto y el mensaje original. JSON Schema comprueba estructura y tipos; no demuestra veracidad de un resumen, seguridad del lenguaje generado, consistencia entre `missing_fields` y datos, ni que un monto no haya sido inventado. Esos controles semánticos se implementarán en la integración futura.
+Las inferencias deben contrastarse con el contexto y el mensaje original. JSON Schema comprueba estructura y tipos; no demuestra veracidad de un resumen, seguridad del lenguaje generado, consistencia entre `missing_fields` y datos, ni que un monto no haya sido inventado. El gateway contrasta el JSON con declaraciones explícitas del último mensaje y devuelve preguntas de catálogo y campos de procedencia comprobada. El contexto de contacto existente se conserva en Express y se excluye del contexto que recibe Gemini.
 
 ## Autenticación entre servicios
 
@@ -112,7 +112,7 @@ Los nombres HTTP se interpretan sin distinguir mayúsculas/minúsculas. OpenAPI 
 | `Content-Type` | `application/json`; cuerpo UTF-8. |
 | `Authorization` | Bearer JWT de servicio, según el perfil anterior. |
 | `Idempotency-Key` | Clave opaca de 1–128 caracteres ASCII alfanuméricos, guion o guion bajo. Identifica una operación lógica, sin datos personales. |
-| `X-Request-Id` | UUID de correlación de ese intento; se refleja en respuestas cuando es válido. No es ID de lead ni clave de idempotencia. |
+| `X-Request-Id` | UUID de correlación del pedido que Express propaga al gateway. Identifica la solicitud HTTP. |
 | `X-Deadline` | Fecha absoluta RFC3339 UTC terminada en `Z`. El tiempo restante al recibir debe ser positivo y no mayor que 15 segundos. |
 
 Ejemplo ficticio de encabezados, con fecha que debe recalcularse en cada llamada futura:
@@ -133,7 +133,7 @@ No reintentar automáticamente 400/401/403/409/413. Para 429/503 respetar `Retry
 
 ## Errores
 
-El cuerpo común es `{"error":{"code":"…","message":"…","request_id":"UUID o null"}}`. `request_id=null` se admite cuando no llegó un identificador válido. Mensajes sin stack, prompts, secretos ni respuestas crudas del proveedor. Los errores pueden dejar el campo como `null`; solo se refleja un encabezado válido. No se interpreta un error como puntaje cero ni como lead descartado.
+El cuerpo común es `{"error":{"code":"…","message":"…","request_id":"UUID"}}`. El gateway genera un ID de respuesta cuando el encabezado falta o es inválido. Para el POST, `X-Request-Id` sigue siendo obligatorio. Los mensajes omiten stacks, prompts, secretos y respuestas crudas del proveedor. Express conserva su comportamiento de revisión humana ante los fallos del proveedor.
 
 | HTTP | Código | Caso previsto |
 | --- | --- | --- |
@@ -155,3 +155,9 @@ El código de error debe corresponder al HTTP; OpenAPI restringe esa corresponde
 Claudio ya confirmó monedas admitidas, información desconocida como `null`, presupuesto con moneda desconocida y conservación segura de los datos previos. Siguen pendientes la correspondencia completa de campos con T3, precisión y límites del monto, contacto y urgencia; Facu debe revisar el consumidor y el perfil técnico de seguridad. No se implementan ahora la combinación de datos en Express, proveedor, fake, cliente HTTP, endpoint, JWT, reintentos, idempotencia persistida, scoring ni asignación. La versión sigue siendo borrador.
 
 Referencias técnicas: [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html), [validación JSON Schema](https://python-jsonschema.readthedocs.io/en/stable/validate/) y [validador OpenAPI](https://openapi-spec-validator.readthedocs.io/en/latest/). Se eligió OpenAPI 3.1 para compartir esquemas Draft 2020-12 sin duplicar modelos por lenguaje.
+
+### Reserva y telemetría interna del turno
+
+`X-AI-Input-Limit` es opcional para consumidores T4. Express lo envía para los turnos que cuentan contra una reserva en PostgreSQL. El adaptador compara el tamaño serializado de la solicitud a Gemini más su margen de encuadre con esa reserva antes de llamar. Conserva el máximo de salida de `max_tokens`.
+
+`X-AI-Usage: entrada,salida` contiene los tokens de todos los intentos cuando hay medición completa. También puede venir con un error. Un rechazo previo a ejecutar el proveedor puede informar `0,0`. Si el gateway o el proveedor no confirman el consumo, se omite el encabezado y Express mantiene la reserva. El sobre T4 y su campo JSON `usage` siguen disponibles para consumidores existentes.

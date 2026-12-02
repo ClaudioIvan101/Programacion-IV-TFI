@@ -1,12 +1,15 @@
+import { apiResponseError } from '../../apiResponseError.js';
+
 export function publicCapture(formId, fetcher = fetch) {
   const path = '/api/public/forms/' + encodeURIComponent(formId);
 
   async function request(options) {
     const response = await fetcher(path, options);
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(response.status === 404 ? 'El formulario no existe.' :
-      data?.error || 'No se pudo procesar la consulta.');
-    return data;
+    if (!response.ok) {
+      const explanation = response.status === 404 ? 'El formulario no existe.' : undefined;
+      throw await apiResponseError(response, 'No se pudo procesar la consulta.', explanation);
+    }
+    return response.json().catch(() => null);
   }
 
   return {

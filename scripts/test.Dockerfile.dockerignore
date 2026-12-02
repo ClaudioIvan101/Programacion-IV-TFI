@@ -1,0 +1,17 @@
+**
+!python/requirements.txt
+!python/backend/**/*.py
+!python/ai_gateway/**/*.py
+!python/tests/**/*.py
+!contracts/**/*
+!express/package.json
+!express/package-lock.json
+!express/src/**/*.js
+!express/scripts/smoke-t4.mjs
+!frontend/package.json
+!frontend/src/**/*
+!factory/**/*
+!.codex/agents/*.toml
+!.codex/skills/factory/**/*
+!.agents/skills/factory/**/*
+!scripts/test-suites.sh

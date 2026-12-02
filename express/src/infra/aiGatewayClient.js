@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { z } from 'zod';
+import { getCorrelationId } from '../http/requestContext.js';
 import { T4_MAX_BODY_BYTES as maxBody } from '../domain/ai/t4Limits.js';
 
 // No se incluyen cuerpos ni errores externos en los mensajes o propiedades.
@@ -14,6 +16,8 @@ export class AiGatewayError extends Error {
 }
 
 const uuid = z.string().uuid();
+const proposalFields = ['contacto', 'necesidades', 'presupuesto', 'urgencia'];
+const proposalStates = new Set(['omitted', 'matched', 'redacted']);
 
 // Los esquemas se suministran desde una fuente confiable en composición.
 // No se descargan referencias ni se mantiene una copia paralela en Zod.
@@ -48,7 +52,8 @@ export function createAiGatewayClient({ baseUrl, getServiceToken, schemas, fetch
   const endpoint = new URL('/v1/structured-completions', url);
 
   return {
-    async structuredCompletion(request, { idempotencyKey, requestId, deadline } = {}) {
+    async structuredCompletion(request, { idempotencyKey, requestId, deadline, inputTokenLimit, onUsage, onProposal } = {}) {
+      requestId = getCorrelationId() ?? (requestId === undefined ? randomUUID() : requestId);
       if (!validateRequest(request) || typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(idempotencyKey) ||
           !uuid.safeParse(requestId).success || typeof deadline !== 'string' ||
           !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(deadline)) {
@@ -73,10 +78,15 @@ export function createAiGatewayClient({ baseUrl, getServiceToken, schemas, fetch
         try {
           response = await fetchImpl(endpoint, {
             method: 'POST', redirect: 'error', signal: controller.signal,
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'Idempotency-Key': idempotencyKey, 'X-Request-Id': requestId, 'X-Deadline': deadline },
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'Idempotency-Key': idempotencyKey, 'X-Request-Id': requestId, 'X-Deadline': deadline,
+              ...(inputTokenLimit !== undefined && { 'X-AI-Input-Limit': String(inputTokenLimit) }) },
             body,
           });
         } catch { throw new AiGatewayError(controller.signal.aborted ? 'TIMEOUT' : 'TRANSPORT'); }
+        if (onUsage && response.headers.get('x-request-id') === requestId) {
+          const reported = /^(\d{1,9}),(\d{1,9})$/.exec(response.headers.get('x-ai-usage') ?? '');
+          if (reported) onUsage({ inputTokens: Number(reported[1]), outputTokens: Number(reported[2]) });
+        }
         if (!response.ok) {
           await response.body?.cancel().catch(() => {});
           throw new AiGatewayError('HTTP_ERROR', response.status);
@@ -113,6 +123,12 @@ export function createAiGatewayClient({ baseUrl, getServiceToken, schemas, fetch
         catch { throw new AiGatewayError('INVALID_RESPONSE'); }
         // 3. Comprueba con Ajv que los datos cumplan el esquema T4 de respuesta.
         if (!validateResponse(data)) throw new AiGatewayError('INVALID_RESPONSE');
+        if (onProposal && response.headers.get('x-request-id') === requestId) {
+          const states = response.headers.get('x-ai-proposal')?.split(',');
+          if (states?.length === proposalFields.length && states.every((state) => proposalStates.has(state))) {
+            onProposal(Object.fromEntries(proposalFields.map((field, index) => [field, states[index]])));
+          }
+        }
         return data;
       };
       try { return await Promise.race([operation(), timeout]); }

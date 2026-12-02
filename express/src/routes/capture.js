@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { HttpError } from '../http/HttpError.js';
 import {
   CampaignNotFoundError,
   DuplicateChannelError,
@@ -58,13 +59,13 @@ export function createCaptureRouter({
 
     // Sin identidad válida, se devuelve el desafío Bearer; con identidad válida pero sin permiso, se devuelve 403.
     if (!user) {
-      return res.set('WWW-Authenticate', 'Bearer')
-        .status(401).json({ error: 'Autenticación requerida.' });
+      res.set('WWW-Authenticate', 'Bearer');
+      throw new HttpError(401);
     }
 
     // Se usa el rol actual del usuario, no un rol guardado en el JWT.
     if (user.status !== 'active' || user.role !== 'administrador') {
-      return res.status(403).json({ error: 'Acceso denegado.' });
+      throw new HttpError(403, 'Acceso denegado.');
     }
 
     res.locals.actor = user;
@@ -78,30 +79,28 @@ export function createCaptureRouter({
       await fn(req, res);
     } catch (error) {
       if (error instanceof InvalidCaptureError) {
-        return res.status(400).json({ error: 'Datos inválidos.' });
+        throw new HttpError(400, 'Datos inválidos.');
       }
       if (error instanceof CampaignNotFoundError || error instanceof FormNotFoundError) {
-        return res.status(404).json({ error: 'Recurso no encontrado.' });
+        throw new HttpError(404, 'Recurso no encontrado.');
       }
       if (error instanceof DuplicateChannelError) {
-        return res.status(409).json({ error: 'Canal ya asociado.' });
+        throw new HttpError(409, 'Canal ya asociado.');
       }
       throw error;
     }
   };
 
-  const validate = (req, res, schema) => {
+  const validate = (req, schema) => {
     // Admitir parámetros como charset sin dejar de exigir application/json.
     const contentType = req.get('Content-Type')?.split(';')[0].trim().toLowerCase();
     if (contentType !== 'application/json') {
-      res.status(415).json({ error: 'El cuerpo debe enviarse como application/json.' });
-      return null;
+      throw new HttpError(415, 'El cuerpo debe enviarse como application/json.');
     }
 
     const result = schema.safeParse(req.body);
     if (!result.success) {
-      res.status(400).json({ error: 'Datos inválidos.' });
-      return null;
+      throw new HttpError(400, 'Datos inválidos.');
     }
     return result.data;
   };
@@ -109,16 +108,16 @@ export function createCaptureRouter({
   // Canales: cada operación se aplica a una campaña identificada por su ID.
   router.post('/campaigns/:id/channels', protect, idempotency, handle(async (req, res) => {
     if (!id.safeParse(req.params.id).success || !query.safeParse(req.query).success) {
-      return res.status(400).json({ error: 'Datos inválidos.' });
+      throw new HttpError(400, 'Datos inválidos.');
     }
 
-    const body = validate(req, res, channelBody);
-    if (body) res.status(201).json(await addCampaignChannel(req.params.id, body.channel));
+    const body = validate(req, channelBody);
+    res.status(201).json(await addCampaignChannel(req.params.id, body.channel));
   }));
 
   router.get('/campaigns/:id/channels', protect, handle(async (req, res) => {
     if (!id.safeParse(req.params.id).success || !query.safeParse(req.query).success) {
-      return res.status(400).json({ error: 'Datos inválidos.' });
+      throw new HttpError(400, 'Datos inválidos.');
     }
 
     // Una lista vacía es válida; el caso de uso distingue una campaña que no existe.
@@ -128,7 +127,7 @@ export function createCaptureRouter({
   // Formularios: se consultan por su propio ID, tengan o no campaña.
   router.get('/campaigns/:id/forms', protect, handle(async (req, res) => {
     if (!id.safeParse(req.params.id).success || !query.safeParse(req.query).success) {
-      return res.status(400).json({ error: 'Datos inválidos.' });
+      throw new HttpError(400, 'Datos inválidos.');
     }
 
     res.json(await listCampaignForms(req.params.id));
@@ -136,45 +135,44 @@ export function createCaptureRouter({
 
   router.post('/forms', protect, idempotency, handle(async (req, res) => {
     if (!query.safeParse(req.query).success) {
-      return res.status(400).json({ error: 'Datos inválidos.' });
+      throw new HttpError(400, 'Datos inválidos.');
     }
 
-    const body = validate(req, res, formBody);
-    if (body) res.status(201).json(await createForm(body));
+    const body = validate(req, formBody);
+    res.status(201).json(await createForm(body));
   }));
 
   router.get('/forms', protect, handle(async (req, res) => {
-    if (!query.safeParse(req.query).success) return res.status(400).json({ error: 'Datos inválidos.' });
+    if (!query.safeParse(req.query).success) throw new HttpError(400, 'Datos inválidos.');
     res.json(await listForms());
   }));
 
   // El enlace público no expone datos de campañas ni datos de otros interesados.
   router.get('/public/forms/:id', handle(async (req, res) => {
     if (!id.safeParse(req.params.id).success || !query.safeParse(req.query).success) {
-      return res.status(400).json({ error: 'Datos inválidos.' });
+      throw new HttpError(400, 'Datos inválidos.');
     }
     const { name, campaignId } = await getFormById(req.params.id);
     if (campaignId && !(await listCampaignChannels(campaignId)).includes('form')) {
-      return res.status(409).json({ error: unavailableForm });
+      throw new HttpError(409, unavailableForm);
     }
     res.json({ name });
   }));
 
   router.post('/public/forms/:id', idempotency, handle(async (req, res) => {
     if (!id.safeParse(req.params.id).success || !query.safeParse(req.query).success) {
-      return res.status(400).json({ error: 'Datos inválidos.' });
+      throw new HttpError(400, 'Datos inválidos.');
     }
-    const body = validate(req, res, publicContact);
-    if (!body) return;
+    const body = validate(req, publicContact);
     if (!await createLeadFromForm(req.params.id, body)) {
-      return res.status(409).json({ error: unavailableForm });
+      throw new HttpError(409, unavailableForm);
     }
     res.status(201).json({ received: true });
   }));
 
   router.get('/forms/:id', protect, handle(async (req, res) => {
     if (!id.safeParse(req.params.id).success || !query.safeParse(req.query).success) {
-      return res.status(400).json({ error: 'Datos inválidos.' });
+      throw new HttpError(400, 'Datos inválidos.');
     }
 
     res.json(await getFormById(req.params.id));

@@ -7,7 +7,7 @@ Documentos de decisiones; el estado de aprobación corresponde al equipo.
 - [ ] ADR-003
 - [ ] ADR-004
 - [ ] ADR-005
-- [ ] ADR-006
+- [x] [ADR-006 — AI Gateway](ADR-006-ai-gateway.md)
 
 ## Plantilla
 
