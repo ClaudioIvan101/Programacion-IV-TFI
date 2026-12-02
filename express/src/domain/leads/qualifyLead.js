@@ -312,6 +312,11 @@ export function makeQualificationUseCases({ qualificationRepository }) {
         durationMs: Math.max(0, Date.now() - startedAt),
       };
     },
+    enqueueRequalificationJob: async ({ ruleSetVersion, requestedBy = null, operationKey = null }) => {
+      assertValidRuleSetVersion(ruleSetVersion);
+      return qualificationRepository.enqueueRequalificationJob?.({ ruleSetVersion, requestedBy, operationKey }) ?? null;
+    },
+    getRequalificationJob: async (jobId) => qualificationRepository.getRequalificationJob?.(jobId) ?? null,
     listQualifications: async (leadId, actor) => qualificationRepository.listQualifications(leadId, actor),
   };
 }

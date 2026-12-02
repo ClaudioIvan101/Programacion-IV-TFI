@@ -8,6 +8,7 @@ Documentos de decisiones; el estado de aprobación corresponde al equipo.
 - [ ] ADR-004
 - [ ] ADR-005
 - [x] [ADR-006 — AI Gateway](ADR-006-ai-gateway.md)
+- [x] [ADR-007 — Cola de recalificación en PostgreSQL y worker separado](ADR-007-cola-recalificacion.md)
 
 ## Plantilla
 
