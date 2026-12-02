@@ -1,4 +1,5 @@
 import { createApp } from "./app.js";
+import { createPerformanceMetrics } from "./infra/performanceMetrics.js";
 import { securityConfigFromEnv } from "./config/security.js";
 import { createPostgresPool } from "./infra/postgres.js";
 import {createPostgresCampaignRepository} from "./infra/campaignRepository.js";
@@ -81,6 +82,7 @@ async function buildConversationTurn({ conversationTurnRepository }) {
   const getServiceToken = await createServiceTokenProvider({ privateKeyPem });
 
   const aiGateway = createAiGatewayClient({
+    performanceMetrics,
     baseUrl,
     getServiceToken,
     schemas: {
@@ -97,7 +99,8 @@ async function buildConversationTurn({ conversationTurnRepository }) {
 }
 
 // Aquí elegimos los adaptadores y conectamos las dependencias.
-export const pool = createPostgresPool();
+export const performanceMetrics = createPerformanceMetrics({ enabled: process.env.PERFORMANCE_METRICS_ENABLED === '1' });
+export const pool = createPostgresPool(process.env, { performanceMetrics });
 const campaignRepository = createPostgresCampaignRepository(pool);
 const userRepository = createPostgresUserRepository(pool);
 const captureRepository = createPostgresCaptureRepository(pool);
@@ -116,6 +119,7 @@ const authenticate = createJwtAuthenticator({
 const issueToken = createJwtIssuer({ secretHex });
 // Agrupamos los casos de uso por funcionalidad.
 export const useCases = {
+  performanceMetrics,
   authenticate,
   security: securityConfigFromEnv(),
   idempotencyStore,

@@ -40,16 +40,14 @@ subir la rama, crear un PR ni hacer merge.
 
 ## Evidencia y alcance actual
 
-- Completado: generador determinista de 2.000 snapshots, manifiesto y protocolo ejecutable; seis pruebas nuevas y ocho existentes de scoring aprobadas.
-- Pendiente de etapa 1: conexión y restauración comprobadas en PostgreSQL aislado; Docker no está disponible.
-- Etapas 2–5: instrumentación, datos persistidos, carga, versiones de procesamiento y comparación sin ejecutar.
-- No hubo llamadas pagas, escrituras en bases, resultados de rendimiento ni commit de cierre.
-- Reversión de esta unidad: retirar generador, prueba específica y estos dos documentos; no cambia producción ni datos.
+- **Etapa 1:** generador determinista de 2.000 snapshots, manifiesto y protocolo ejecutable probados offline; pendiente verificación real sobre PostgreSQL aislado.
+- **Etapa 2:** instrumentación opt-in (`HTTP`, `CPU/RSS/monitorEventLoopDelay`, `poolWait/query`, `gateway`), gateway controlado de `100 ms`, guion k6 y arnés de 3 repeticiones implementados y verificados offline (ver [plan de la etapa 2](block-7-stage-2-plan.md)); faltan las 3 corridas reales contra PostgreSQL aislado (Docker Desktop detenido).
+- **Etapas 3–5:** versión ingenua, cola/worker y comparación final sin iniciar.
+- No hubo llamadas pagas, escrituras en bases ni mediciones reales todavía.
 
 Las mediciones reales se incorporarán a [mediciones](mediciones.md) cuando existan.
 Ese documento sigue pendiente y no constituye evidencia de una corrida.
 
 ## Próximo paso
 
-Habilitar un destino PostgreSQL de prueba explícitamente aislado y verificar su
-identidad, marca de propiedad y restauración. Sólo después cerrar la etapa 1.
+Levantar Docker / PostgreSQL local con la base reservada `block7_benchmark_test` y ejecutar `node scripts/performance/stage2-baseline.js --run` desde `express/` para cerrar las etapas 1 y 2 con evidencia real.

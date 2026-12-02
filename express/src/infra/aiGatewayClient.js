@@ -17,7 +17,7 @@ const uuid = z.string().uuid();
 
 // Los esquemas se suministran desde una fuente confiable en composición.
 // No se descargan referencias ni se mantiene una copia paralela en Zod.
-export function createAiGatewayClient({ baseUrl, getServiceToken, schemas, fetchImpl = fetch, httpAuthorization }) {
+export function createAiGatewayClient({ baseUrl, getServiceToken, schemas, fetchImpl = fetch, httpAuthorization, performanceMetrics }) {
   let url;
   try { url = new URL(baseUrl); } catch { throw new AiGatewayError('CONFIG'); }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || (url.pathname !== '/' && url.pathname !== '')) {
@@ -47,7 +47,7 @@ export function createAiGatewayClient({ baseUrl, getServiceToken, schemas, fetch
   } catch { throw new AiGatewayError('CONFIG'); }
   const endpoint = new URL('/v1/structured-completions', url);
 
-  return {
+  const client = {
     async structuredCompletion(request, { idempotencyKey, requestId, deadline } = {}) {
       if (!validateRequest(request) || typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(idempotencyKey) ||
           !uuid.safeParse(requestId).success || typeof deadline !== 'string' ||
@@ -119,4 +119,5 @@ export function createAiGatewayClient({ baseUrl, getServiceToken, schemas, fetch
       finally { clearTimeout(timer); }
     },
   };
+  return performanceMetrics?.instrumentGateway(client) ?? client;
 }

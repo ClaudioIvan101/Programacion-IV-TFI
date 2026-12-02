@@ -1,7 +1,8 @@
 import pg from "pg";
 import { parseDatabaseEnv } from "../config/database-env.js";
+import { instrumentPostgresPool } from "./performanceMetrics.js";
 
-export function createPostgresPool(values = process.env) {
+export function createPostgresPool(values = process.env, { performanceMetrics } = {}) {
   const config = parseDatabaseEnv(values);
 
   const pool = new pg.Pool({
@@ -23,5 +24,5 @@ export function createPostgresPool(values = process.env) {
     );
   });
 
-  return pool;
+  return instrumentPostgresPool(pool, performanceMetrics);
 }
