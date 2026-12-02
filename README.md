@@ -52,7 +52,7 @@ docker compose exec ai-gateway python -c "from urllib.request import urlopen; pr
 
 La primera ejecución puede descargar las imágenes. `db` y `ai-gateway` deben
 figurar como `healthy`. Ejecutar las migraciones antes de probar las rutas que
-usan datos. Express tiene `/health`; su `/ready` sigue pendiente de T5.
+usan datos. Express expone `/health` y `/ready`; este último comprueba PostgreSQL y las migraciones requeridas.
 La interfaz de Mailpit debe abrir en el puerto 8025. Si un puerto publicado ya
 está ocupado, usar otro puerto de host con un archivo Compose local de
 sobrescritura. Mantener `--quiet` al compartir la validación de la configuración
@@ -105,6 +105,71 @@ Referencia: [inicio con Compose](https://docs.docker.com/reference/cli/docker/co
 [interpolación de variables](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
 
 ## Backend Express
+
+### Comandos de evaluación
+
+Para una copia limpia en Windows PowerShell, con Docker Desktop activo,
+Node 22.9+ y Python 3.13, desde la raíz del repositorio:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r python/requirements.txt -r contracts/requirements-test.txt
+npm ci --prefix frontend
+docker run -d --name leadqual-evaluation-db -e POSTGRES_DB=leadqual_eval_test -e POSTGRES_USER=eval_user -e POSTGRES_PASSWORD=eval_local_password -p 127.0.0.1::5432 postgres:16
+$port = (docker port leadqual-evaluation-db 5432).Split(':')[-1]
+$env:PGHOST = '127.0.0.1'
+$env:PGPORT = $port
+$env:PGDATABASE = 'leadqual_eval_test'
+$env:PGUSER = 'eval_user'
+$env:PGPASSWORD = 'eval_local_password'
+$env:PYTHON = (Resolve-Path '.venv/Scripts/python.exe').Path
+$env:JWT_SECRET_HEX = node -p "require('node:crypto').randomBytes(32).toString('hex')"
+```
+
+Esperar a que `docker exec leadqual-evaluation-db pg_isready -U eval_user -d leadqual_eval_test`
+responda `accepting connections`. Si el nombre del contenedor ya existe, elegir
+otro: no eliminar recursos existentes. La contraseña mostrada es exclusivamente
+para esta base aislada y no debe reutilizarse en otros entornos.
+
+Después, con esa base PostgreSQL **aislada y descartable**:
+
+```powershell
+cd express
+npm ci
+$env:NODE_ENV = 'test'
+$env:ALLOW_DEMO_SEED = 'yes'
+$env:RUN_DB_TESTS = '1'
+npm run setup
+npm run seed
+npm run lint
+npm run test:all
+```
+
+Para iniciar la API con esa configuración ejecutar `npm start` desde `express/`.
+`POST http://127.0.0.1:3000/auth/login` recibe `email` y `password` JSON. La
+interfaz requiere arrancar el frontend aparte; estos comandos preparan la API
+y la base, no levantan automáticamente la interfaz ni el gateway.
+
+`setup` aplica migraciones y ejecuta el seed; `seed` no sobrescribe usuarios ni
+campañas existentes. Usar exclusivamente en una base de evaluación: crea cuentas
+ficticias `admin@example.invalid`, `supervisor@example.invalid` y
+`vendedor@example.invalid` con la contraseña **`Demo-Inmobiliaria-2026!`** y
+hash Argon2id. Si el correo ya existe, no cambia su contraseña. Para habilitar
+login se necesita `JWT_SECRET_HEX` válido; nunca usar esas cuentas en producción.
+
+`test:all` ejecuta suites de Express, frontend, Python y contratos; requiere las
+dependencias Python de `python/requirements.txt` y `contracts/requirements-test.txt`,
+y PostgreSQL de pruebas configurado para los tests de integración. Definir
+`PYTHON` con la ruta del intérprete del entorno virtual si no es `python`.
+`RUN_DB_TESTS=1` habilita las tres suites PostgreSQL opcionales y exige que
+`PGDATABASE` comience con `test_` o termine en `_test`; el nombre no garantiza
+aislamiento, por lo que debe comprobarse el destino antes de ejecutar pruebas.
+Los tests adicionales Node del profesor pueden ubicarse en
+`express/tests/evaluation/`; el ejecutor los incluye si existe esa carpeta.
+Estos comandos no preparan Docker automáticamente.
+
+Documentación: [modelo](docs/modelo.md), [ADR](docs/adr/README.md),
+[API](docs/api.md), [mediciones](docs/mediciones.md) y [ataque](docs/ataque.md).
 
 Requiere Node.js 22.9 o superior. Para ejecutar Express fuera de Docker,
 definir `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` y `PGPASSWORD` para una
