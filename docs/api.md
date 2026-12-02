@@ -15,7 +15,7 @@ Las rutas de este documento son las de Express. El frontend agrega `/api` en el 
 | `GET /users` | A | `200`, usuarios | `400` |
 | `GET /users/:id` | A | `200`, usuario | `400`, `404` |
 | `POST /users` | A | `name`, `email`, `password`, `role`. `201`, usuario creado | `400`, `409` correo o clave en conflicto, `415` |
-| `GET /campaigns` | A, S | Query `page` y `limit`. `200`, `data` y `pagination` | `400` |
+| `GET /campaigns` | A, S | Query `page`, `limit` y `q` (subcadena literal del nombre, hasta 120 caracteres). `200`, `data` y `pagination` | `400` |
 | `GET /campaigns/:id` | A, S | `200`, campaña | `400`, `404` |
 | `POST /campaigns` | A | `name`, `objective` y estado o fechas opcionales. `201`, campaña | `400`, `409` clave, `415`, `422` regla de campaña |
 | `GET /campaigns/:id/channels` | A | `200`, canales | `400`, `404` |
@@ -84,7 +84,7 @@ Los logs JSON de Express y Django se buscan por `correlationId`. `http.request` 
 
 `Idempotency-Key` es opcional donde se aplica el middleware de escrituras. Acepta 1 a 128 caracteres ASCII de letras, dígitos, guion y guion bajo. La misma clave y contenido recuperan una respuesta exitosa guardada para el mismo método, ruta e identidad. Un cuerpo distinto o una operación pendiente pueden dar `409`. El alta interna `POST /leads` usa su propio mecanismo de registro y exige UUID si se proporciona la clave.
 
-Login, captación pública y turno de IA tienen límites separados por IP vista por Express y por proceso. Los valores predeterminados son **10**, **60** y **60** solicitudes respectivamente en **60 segundos**. El límite de tasa devuelve `429` con `Retry-After`, `RateLimit` y `RateLimit-Policy`. [Configuración de seguridad](../express/docs/security.md#configuration)
+Login, captación pública y turno de IA tienen límites separados por IP vista por Express y por proceso. Compose confía solo en la IP asignada a Nginx en su red dedicada. Los dos POST de recalificación comparten un límite por cuenta autenticada. Los valores predeterminados son **10**, **60** y **60** solicitudes respectivamente en **60 segundos**. El límite de tasa devuelve `429` con `Retry-After`, `RateLimit` y `RateLimit-Policy`. [Configuración de seguridad](../express/docs/security.md#configuration)
 
 ## Turno de IA
 

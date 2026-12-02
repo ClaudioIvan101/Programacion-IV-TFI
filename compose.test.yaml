@@ -17,17 +17,20 @@ services:
     build:
       context: .
       dockerfile: express/Dockerfile
+      target: evaluation
     environment:
       NODE_ENV: test
+      ALLOW_DEMO_SEED: "yes"
       PGHOST: db
       PGPORT: "5432"
       PGDATABASE: leadqual_test
       PGUSER: leadqual_test
       PGPASSWORD: local_test_only
+      REQUIRE_K6: "1"
       RUN_CAPTURE_DB_TESTS: "1"
       RUN_USERS_DB_TESTS: "1"
       RUN_ASSIGNMENT_DB_TESTS: "1"
-    command: ["sh", "-ec", "npm run migrate && npm test"]
+    command: ["sh", "-ec", "npm run setup && npm run lint && npm test -- --test-concurrency=4"]
 
   suites:
     build:

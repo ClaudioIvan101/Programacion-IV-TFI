@@ -38,5 +38,10 @@
   "devDependencies": {
     "eslint": "^10.16.0",
     "node-pg-migrate": "^9.0.0"
+  },
+  "overrides": {
+    "node-pg-migrate": {
+      "glob": "15.0.0"
+    }
   }
 }

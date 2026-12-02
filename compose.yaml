@@ -1,4 +1,4 @@
-name: leadqual
+name: leadqual-demo
 
 services:
   db:
@@ -17,18 +17,27 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-      start_period: 10s
+      start_period: 90s
 
   core-api:
     build:
       context: .
       dockerfile: express/Dockerfile
     init: true
-    environment:
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+      start_period: 90s
+    environment: &core-environment
       HOST: "0.0.0.0"
       PORT: "3000"
       NODE_ENV: development
-      JWT_SECRET_HEX: "${JWT_SECRET_HEX:-}"
+      JWT_SECRET_HEX: "${JWT_SECRET_HEX:?Falta JWT_SECRET_HEX}"
+      REQUALIFICATION_RATE_LIMIT: "${REQUALIFICATION_RATE_LIMIT:-4}"
+      TRUSTED_PROXY_IP: "${LEADQUAL_PROXY_IP:-172.30.78.2}"
       CORS_ALLOWED_ORIGINS: "${CORS_ALLOWED_ORIGINS:-}"
       RATE_LIMIT_WINDOW_MS: "${RATE_LIMIT_WINDOW_MS:-60000}"
       LOGIN_RATE_LIMIT: "${LOGIN_RATE_LIMIT:-10}"
@@ -39,7 +48,7 @@ services:
       AI_OUTPUT_NANO_USD_PER_TOKEN: ${AI_OUTPUT_NANO_USD_PER_TOKEN:-1500}
       AI_RATE_LIMIT: "${AI_RATE_LIMIT:-60}"
       PUBLIC_RATE_LIMIT: "${PUBLIC_RATE_LIMIT:-60}"
-      ASSIGNMENT_SMTP_URL: smtp://mailpit:1025
+      ASSIGNMENT_SMTP_URL: "${ASSIGNMENT_SMTP_URL:-smtp://mailpit:1025}"
       PGHOST: db
       PGPORT: "5432"
       PGDATABASE: "${POSTGRES_DB:?Falta POSTGRES_DB}"
@@ -48,12 +57,34 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     networks:
-      - backend
+      backend: {}
+      proxy:
+        ipv4_address: "${LEADQUAL_CORE_PROXY_IP:-172.30.78.3}"
     depends_on:
       db:
         condition: service_healthy
       mailpit:
         condition: service_started
+
+  core-worker:
+    profiles: [worker]
+    build:
+      context: .
+      dockerfile: express/Dockerfile
+    init: true
+    stop_grace_period: 15s
+    command: ["node", "src/worker.js"]
+    environment:
+      <<: *core-environment
+      REQUALIFICATION_WORKER_CONCURRENCY: "${REQUALIFICATION_WORKER_CONCURRENCY:-4}"
+      REQUALIFICATION_WORKER_POLL_MS: "${REQUALIFICATION_WORKER_POLL_MS:-50}"
+      REQUALIFICATION_WORKER_LEASE_MS: "${REQUALIFICATION_WORKER_LEASE_MS:-30000}"
+    networks: [backend]
+    depends_on:
+      db:
+        condition: service_healthy
+      core-api:
+        condition: service_healthy
 
   frontend:
     build:
@@ -61,10 +92,11 @@ services:
     ports:
       - "127.0.0.1:8080:80"
     networks:
-      - backend
+      proxy:
+        ipv4_address: "${LEADQUAL_PROXY_IP:-172.30.78.2}"
     depends_on:
       core-api:
-        condition: service_started
+        condition: service_healthy
         restart: true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
@@ -77,12 +109,13 @@ services:
       context: .
       dockerfile: python/Dockerfile
     init: true
+    stop_grace_period: 20s
     environment:
       HOST: "0.0.0.0"
       PORT: "3100"
       AI_GATEWAY_ENV: "${AI_GATEWAY_ENV:-production}"
       AI_GATEWAY_MAX_CONCURRENCY: ${AI_GATEWAY_MAX_CONCURRENCY:-4}
-      AI_GATEWAY_PROVIDER: "${AI_GATEWAY_PROVIDER:-gemini}"
+      AI_GATEWAY_PROVIDER: "${AI_GATEWAY_PROVIDER:-fake}"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
     networks:
       - backend
@@ -96,14 +129,15 @@ services:
           from urllib.request import urlopen;
           urlopen('http://127.0.0.1:3100/ready', timeout=2).close()
       interval: 5s
-      timeout: 3s
-      retries: 5
+      timeout: 5s
+      retries: 8
+      start_period: 90s
 
   mailpit:
     image: axllent/mailpit:v1.33.0
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:${LEADQUAL_MAILPIT_PORT:-8025}:8025"
     networks:
       - backend
 
@@ -113,3 +147,8 @@ volumes:
 networks:
   backend:
     driver: bridge
+  proxy:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: "${LEADQUAL_PROXY_SUBNET:-172.30.78.0/28}"

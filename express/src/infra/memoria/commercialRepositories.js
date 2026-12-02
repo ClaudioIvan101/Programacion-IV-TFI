@@ -33,8 +33,8 @@ export function createMemoryCommercialRepositories() {
       campaigns.set(row.id, row);
       return copy(row);
     },
-    async list({ limit, offset }) {
-      const rows = [...campaigns.values()].sort((a, b) => b.id.localeCompare(a.id));
+    async list({ limit, offset, search }) {
+      const rows = [...campaigns.values()].filter(campaign => !search || campaign.name.toLowerCase().includes(search.toLowerCase())).sort((a, b) => b.id.localeCompare(a.id));
       return { items: copy(rows.slice(offset, offset + limit)), total: rows.length };
     },
     async findById(id) { return copy(campaigns.get(id)); },
@@ -49,6 +49,13 @@ export function createMemoryCommercialRepositories() {
     },
     async list() { return [...users.values()].sort(compareDateId).map(publicUser); },
     async findById(id) { const user = users.get(id); return user ? publicUser(user) : null; },
+    async replacePasswordHash(id, previousHash, passwordHash) {
+      const user = users.get(id);
+      if (user?.status === 'active' && user.passwordHash === previousHash) {
+        user.passwordHash = passwordHash;
+        user.updatedAt = new Date();
+      }
+    },
     async findCredentialsByEmail(email) {
       const user = [...users.values()].find((entry) => entry.email.toLowerCase() === email);
       return user ? { id: user.id, status: user.status, passwordHash: user.passwordHash } : null;

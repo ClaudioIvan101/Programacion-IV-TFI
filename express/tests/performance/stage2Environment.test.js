@@ -75,15 +75,19 @@ test('baseline CLI refuses missing explicit credentials without using applicatio
 });
 
 test('installed k6 can parse the frozen single-scenario baseline without sending traffic', async (t) => {
-  try { execFileSync('k6', ['version'], { timeout: 10_000, windowsHide: true, stdio: 'pipe', env: loadGeneratorEnv() }); }
-  catch { t.skip('k6 CLI is not installed; parsing is distinct from a real baseline'); return; }
+  try { execFileSync('k6', ['version'], { timeout: 30_000, windowsHide: true, stdio: 'pipe', env: loadGeneratorEnv() }); }
+  catch (error) {
+    if (process.env.REQUIRE_K6 === '1' || error.code !== 'ENOENT') throw error;
+    t.skip('k6 CLI is not installed in this optional native run');
+    return;
+  }
   const directory = await mkdtemp(join(tmpdir(), 'tfiprog-block7-parse-'));
   try {
     const config = join(directory, 'config.json');
     await writeFile(config, JSON.stringify({ protocol, conversations: createExperiment().leads.slice(0, 20).map((lead) => lead.id) }));
     const script = fileURLToPath(new URL('../../scripts/performance/stage2-chat.k6.js', import.meta.url));
     const parsed = JSON.parse(execFileSync('k6', ['inspect', '--include-system-env-vars', script], {
-      env: loadGeneratorEnv({ BLOCK7_CONFIG: config }), timeout: 15_000, windowsHide: true,
+      env: loadGeneratorEnv({ BLOCK7_CONFIG: config }), timeout: 30_000, windowsHide: true,
     }).toString());
     assert.equal(Object.keys(parsed.scenarios).length, 1);
     assert.equal(parsed.scenarios.baseline.rate, 1);

@@ -1,3 +1,5 @@
+import { parseWorkerConfig } from '../../src/config/worker.js';
+import { validateT4Completion } from '../../src/validators/t4Completion.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -10,7 +12,7 @@ import { createPostgresRequalificationQueueRepository } from '../../src/infra/re
 import { createPerformanceMetrics } from '../../src/infra/performanceMetrics.js';
 import { makeApplyQualificationData } from '../../src/domain/leads/applyQualificationData.js';
 import { makeQualificationUseCases } from '../../src/domain/leads/qualifyLead.js';
-import { createRequalificationWorker, parseWorkerConfig } from '../../src/domain/leads/requalificationWorker.js';
+import { createRequalificationWorker } from '../../src/services/requalificationWorker.js';
 import { makeRunConversationTurn } from '../../src/domain/ai/runConversationTurn.js';
 import { createExperiment } from '../../scripts/performance/stage1-experiment.js';
 
@@ -89,7 +91,7 @@ async function startApp(t, state) {
     authenticate,
     leads: {
       ...repos.leadRepository,
-      runConversationTurn: makeRunConversationTurn({ conversationTurnRepository: repos.conversationTurnRepository, aiGateway }),
+      runConversationTurn: makeRunConversationTurn({ validateCompletion: validateT4Completion, conversationTurnRepository: repos.conversationTurnRepository, aiGateway }),
     },
     qualification: {
       applyQualificationData: makeApplyQualificationData({ qualificationRepository: repos.qualificationRepository }),

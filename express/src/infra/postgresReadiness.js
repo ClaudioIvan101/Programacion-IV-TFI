@@ -12,6 +12,8 @@ export const REQUIRED_MIGRATIONS = Object.freeze([
   '010_expand_scoring_and_lead_fields',
   '011_create_idempotency_records',
   '012_create_ai_turn_usage',
+  '013_create_requalification_queue',
+  '014_recover_interrupted_operations',
 ]);
 
 export function createPostgresReadiness(pool, { timeoutMs = 1500, cacheMs = 1000 } = {}) {

@@ -61,15 +61,26 @@ export function createPostgresAssignmentRepository(db) {
     },
     async claim(id) {
       const { rows } = await db.query(`WITH claimed AS (
-        UPDATE lead_assignments SET notification_status = 'sending', notification_attempts = notification_attempts + 1
+        UPDATE lead_assignments SET notification_status = 'sending', notification_attempts = notification_attempts + 1,
+          notification_claimed_at = clock_timestamp()
         WHERE id = $1 AND notification_status IN ('pending', 'failed') AND notification_attempts < 3
           AND EXISTS (SELECT 1 FROM users WHERE id = seller_id AND role = 'vendedor' AND status = 'active')
         RETURNING *
       ) SELECT ${columns}, u.email AS "sellerEmail" FROM claimed a ${joins}`, [id]);
       return rows[0] ?? null;
     },
+    async recoverPendingIds() {
+      await db.query(`UPDATE lead_assignments SET notification_status = 'uncertain', notification_claimed_at = NULL
+        WHERE notification_status = 'sending' AND notification_claimed_at < clock_timestamp() - interval '60 seconds'`);
+      const { rows } = await db.query(`SELECT a.id FROM lead_assignments a JOIN users u ON u.id = a.seller_id
+        WHERE a.notification_status = 'pending' AND a.assigned_at < clock_timestamp() - interval '10 seconds'
+          AND u.role = 'vendedor' AND u.status = 'active'
+        ORDER BY a.assigned_at, a.id LIMIT 10`);
+      return rows.map(row => row.id);
+    },
     async settle(id, status) {
       await db.query(`UPDATE lead_assignments SET notification_status = $2,
+        notification_claimed_at = NULL,
         notification_sent_at = CASE WHEN $2 = 'sent' THEN clock_timestamp() ELSE NULL END
         WHERE id = $1 AND notification_status = 'sending'`, [id, status]);
     },

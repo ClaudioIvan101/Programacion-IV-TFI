@@ -1,3 +1,4 @@
+import { validateT4Completion } from '../../src/validators/t4Completion.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -76,7 +77,7 @@ test('Idempotencia POST /conversations/:id/turn: reintento con misma Idempotency
   let saveCalls = 0;
   let version = 1;
 
-  const runConversationTurn = makeRunConversationTurn({
+  const runConversationTurn = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: {
       loadTurn: async () => ({
         id: conversationId,
@@ -345,7 +346,7 @@ test('Idempotencia: clave reutilizada con distinto cuerpo responde 409 y clave i
 test('Idempotencia + Concurrencia: 20 reintentos simultáneos con misma Idempotency-Key llaman al AI Gateway 1 sola vez', async (t) => {
   let gatewayCalls = 0;
   let version = 1;
-  const runConversationTurn = makeRunConversationTurn({
+  const runConversationTurn = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: {
       loadTurn: async () => ({
         id: conversationId,

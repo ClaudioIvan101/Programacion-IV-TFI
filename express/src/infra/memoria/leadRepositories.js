@@ -140,12 +140,13 @@ export function createMemoryLeadRepositories(state) {
       for (const other of ruleSets.values()) if (other.status === 'active' && other !== row) other.status = 'archived';
       row.status = 'active'; return clone(row);
     },
-    async recordQualification(id, version, evaluate) {
+    async recordQualification(id, version, evaluate, operationId) {
+      if (operationId && qualifications.has(operationId)) return clone(qualifications.get(operationId));
       const lead = leads.get(id); const ruleSet = ruleSets.get(version); if (!lead || !ruleSet) return null;
       const { decision, score, breakdown } = evaluate(facts(lead), clone({ threshold: ruleSet.threshold, discardThreshold: ruleSet.discardThreshold, rules: ruleSet.rules }));
       if (!['pending', 'qualified', 'review', 'not_qualified'].includes(decision) || (decision === 'pending') !== (score == null) || !Array.isArray(breakdown)) throw checkError('Calificación inválida.');
       const row = { id: randomUUID(), leadId: uuid(id), ruleSetVersion: version, decision, score, breakdown: clone(breakdown), createdAt: new Date() };
-      qualifications.set(row.id, row); return clone(row);
+      qualifications.set(operationId ?? row.id, row); return clone(row);
     },
     async listQualifications(id, actor) { return leads.has(id) && canRead(id, actor) ? clone(byLead(id)) : null; },
     enqueueRequalificationJob: (input) => requalificationQueueRepository.enqueueJob(input),

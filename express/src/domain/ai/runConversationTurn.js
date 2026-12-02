@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { processStructuredCompletion } from "./processStructuredCompletion.js";
+import { mergeCompletion } from "./processStructuredCompletion.js";
 import { estimatedCost, fitsReservation, reserveFor } from "./turnUsage.js";
 import { T4_MAX_BODY_BYTES } from "./t4Limits.js";
 
@@ -69,6 +69,7 @@ export function contextFromLead({
 export function makeRunConversationTurn({
   conversationTurnRepository,
   aiGateway,
+  validateCompletion,
   budget,
   newId = randomUUID,
   now = () => new Date(),
@@ -105,6 +106,8 @@ export function makeRunConversationTurn({
     if (!request.messages.length) throw new ConversationTurnError("INVALID_CONTEXT");
 
     let usageId;
+    let dispatchToken;
+    let recover = false;
     let budgetOptions;
     let measuredUsage;
     let reservation;
@@ -112,6 +115,7 @@ export function makeRunConversationTurn({
       reservation = reserveFor(request, budget.limits);
       const admitted = await budget.repository.reserve({
         conversationId,
+        version: turn.version,
         operationKey: idempotencyKey ?? newId(),
         requestHash: createHash("sha256").update(content).digest("hex"),
         usage: reservation.usage,
@@ -120,8 +124,10 @@ export function makeRunConversationTurn({
       if (admitted.kind === "missing") return null;
       if (admitted.kind === "replay") return admitted.result;
       if (admitted.kind === "conflict") throw new ConversationTurnError("TURN_CONFLICT");
-      if (admitted.kind !== "reserved") throw new ConversationTurnError(admitted.kind);
+      if (admitted.kind !== "reserved" && admitted.kind !== "recover") throw new ConversationTurnError(admitted.kind);
+      recover = admitted.kind === "recover";
       usageId = admitted.id;
+      dispatchToken = admitted.token;
       budgetOptions = {
         inputTokenLimit: reservation.inputTokenLimit,
         onUsage: (usage) => { measuredUsage = usage; },
@@ -151,6 +157,7 @@ export function makeRunConversationTurn({
         turnAt,
         turnResult: result,
         ...(usageId && { usageId }),
+        ...(dispatchToken && { dispatchToken }),
       });
       if (saved === null) throw new ConversationTurnError("TURN_CONFLICT");
       return result;
@@ -163,56 +170,65 @@ export function makeRunConversationTurn({
       }, turn.context);
     }
 
-    let responseBody;
-    let proposal;
     try {
-      // 1. Espera los datos de Django ya validados por el cliente HTTP.
-      responseBody = await aiGateway.structuredCompletion(request, {
-        idempotencyKey: usageId ?? idempotencyKey ?? newId(),
-        deadline,
-        onProposal: (states) => { proposal = states; },
-        ...budgetOptions,
-      });
-    } catch (error) {
-      await settleUsage();
-      // El gateway ya agotó su política de reintentos. No iniciar otro intento
-      // ni tratar errores de autenticación o de solicitud como fallos del proveedor.
-      if (PROVIDER_CLIENT_FAILURES.has(error?.code) ||
-        (error?.code === "HTTP_ERROR" && PROVIDER_HTTP_FAILURES.has(error.status))) {
-        return requestHumanReview();
+      return await (recover ? requestHumanReview() : completeTurn());
+    } finally {
+      if (dispatchToken) await budget.repository.releaseDispatch(usageId, dispatchToken);
+    }
+
+    async function completeTurn() {
+      let responseBody;
+      let proposal;
+      try {
+        // 1. Espera los datos de Django ya validados por el cliente HTTP.
+        responseBody = await aiGateway.structuredCompletion(request, {
+          idempotencyKey: usageId ?? idempotencyKey ?? newId(),
+          deadline,
+          onProposal: (states) => { proposal = states; },
+          ...budgetOptions,
+        });
+      } catch (error) {
+        await settleUsage();
+        // El gateway ya agotó su política de reintentos. No iniciar otro intento
+        // ni tratar errores de autenticación o de solicitud como fallos del proveedor.
+        if (PROVIDER_CLIENT_FAILURES.has(error?.code) ||
+          (error?.code === "HTTP_ERROR" && PROVIDER_HTTP_FAILURES.has(error.status))) {
+          return requestHumanReview();
+        }
+        throw new ConversationTurnError(error?.code ?? "INTERNAL_ERROR");
       }
-      throw new ConversationTurnError(error?.code ?? "INTERNAL_ERROR");
-    }
 
-    await settleUsage();
-    let processed;
-    try {
-      // 2. Combina los datos de la respuesta con el contexto anterior.
-      processed = processStructuredCompletion(responseBody, previousContext);
-    } catch {
-      // El contexto guardado no cumple `lead-data.schema.json`: es un defecto
-      // nuestro, no del proveedor.
-      throw new ConversationTurnError("INVALID_CONTEXT");
-    }
-    if (!processed.ok) return requestHumanReview();
+      await settleUsage();
+      let processed;
+      try {
+        // 2. Combina los datos de la respuesta con el contexto anterior.
+        const validated = validateCompletion(responseBody, previousContext);
+        if (!validated) return requestHumanReview();
+        processed = mergeCompletion(validated.response, validated.previous);
+      } catch {
+        // El contexto guardado no cumple `lead-data.schema.json`: es un defecto
+        // nuestro, no del proveedor.
+        throw new ConversationTurnError("INVALID_CONTEXT");
+      }
 
-    const { data } = processed.response;
-    const result = {
-      assistantMessage: data.assistant_message,
-      nextQuestionKey: data.next_question_key,
-      missingFields: data.missing_fields,
-      context: processed.context,
-      // El cliente sabe que debe preguntar por la moneda del presupuesto.
-      needsBudgetCurrencyClarification: processed.needsBudgetCurrencyClarification,
-    };
-    if (proposal) {
-      const { necesidades, presupuesto, urgencia } = data.extracted_data;
-      result.aiAudit = {
-        proposal: { ...proposal, freeText: "redacted" },
-        acceptedData: { necesidades, presupuesto, urgencia },
+      const { data } = processed.response;
+      const result = {
+        assistantMessage: data.assistant_message,
+        nextQuestionKey: data.next_question_key,
+        missingFields: data.missing_fields,
+        context: processed.context,
+        // El cliente sabe que debe preguntar por la moneda del presupuesto.
+        needsBudgetCurrencyClarification: processed.needsBudgetCurrencyClarification,
       };
+      if (proposal) {
+        const { necesidades, presupuesto, urgencia } = data.extracted_data;
+        result.aiAudit = {
+          proposal: { ...proposal, freeText: "redacted" },
+          acceptedData: { necesidades, presupuesto, urgencia },
+        };
+      }
+      // 3. Guarda ambos mensajes, el contexto actualizado y el resultado del turno.
+      return persist(result, processed.context);
     }
-    // 3. Guarda ambos mensajes, el contexto actualizado y el resultado del turno.
-    return persist(result, processed.context);
   };
 }

@@ -1,3 +1,4 @@
+import { validateT4Completion } from '../../src/validators/t4Completion.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -88,7 +89,7 @@ test('Concurrencia (Grupo 8): 50 turnos simultáneos en la misma conversación p
     },
   };
 
-  const runConversationTurn = makeRunConversationTurn({ conversationTurnRepository, aiGateway });
+  const runConversationTurn = makeRunConversationTurn({ validateCompletion: validateT4Completion, conversationTurnRepository, aiGateway });
   const app = createApp({
     leads: {
       authenticate: async (auth) => (auth === 'Bearer admin' ? { id: randomUUID(), role: 'administrador', status: 'active' } : null),

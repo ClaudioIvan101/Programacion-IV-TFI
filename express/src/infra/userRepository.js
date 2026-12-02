@@ -35,5 +35,11 @@ export function createPostgresUserRepository(pool) {
         [email],
       )).rows[0] ?? null;
     },
+    async replacePasswordHash(id, previousHash, passwordHash) {
+      await pool.query(
+        'UPDATE users SET password_hash = $3, updated_at = now() WHERE id = $1 AND password_hash = $2 AND status = $4',
+        [id, previousHash, passwordHash, 'active'],
+      );
+    },
   };
 }

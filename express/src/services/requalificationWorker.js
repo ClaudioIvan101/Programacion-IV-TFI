@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { scoreLead, InvalidRuleSetError } from './qualifyLead.js';
+import { scoreLead, InvalidRuleSetError } from '../domain/leads/qualifyLead.js';
 
 export const DEFAULT_WORKER_CONCURRENCY = 4;
 export const DEFAULT_POLL_INTERVAL_MS = 50;
@@ -45,22 +45,6 @@ function abortableSleep(ms, signal) {
     timer.unref?.();
     signal?.addEventListener('abort', onAbort, { once: true });
   });
-}
-
-export function parseWorkerConfig(env = process.env) {
-  const parseBoundedInt = (name, fallback, min, max) => {
-    if (env[name] === undefined || env[name] === '') return fallback;
-    const parsed = Number(env[name]);
-    if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
-      throw new Error(`Configuración inválida para ${name}`);
-    }
-    return parsed;
-  };
-  return {
-    concurrency: parseBoundedInt('REQUALIFICATION_WORKER_CONCURRENCY', DEFAULT_WORKER_CONCURRENCY, 1, 32),
-    pollIntervalMs: parseBoundedInt('REQUALIFICATION_WORKER_POLL_MS', DEFAULT_POLL_INTERVAL_MS, 5, 10_000),
-    leaseMs: parseBoundedInt('REQUALIFICATION_WORKER_LEASE_MS', DEFAULT_LEASE_MS, 100, 600_000),
-  };
 }
 
 export function createRequalificationWorker({

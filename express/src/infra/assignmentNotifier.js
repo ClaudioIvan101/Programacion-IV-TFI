@@ -5,7 +5,9 @@ import { z } from 'zod';
 export function createAssignmentNotifier(smtpUrl) {
   if (!smtpUrl) return async () => 'failed';
 
-  const url = new URL(smtpUrl);
+  let url;
+  try { url = new URL(smtpUrl); }
+  catch { throw new Error('ASSIGNMENT_SMTP_URL debe ser una URL SMTP válida.'); }
   if (!['smtp:', 'smtps:'].includes(url.protocol) || !url.hostname || url.search || url.hash) {
     throw new Error('ASSIGNMENT_SMTP_URL debe ser una URL SMTP sin parámetros.');
   }

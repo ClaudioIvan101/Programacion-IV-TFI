@@ -30,6 +30,12 @@ export function makeAssignmentUseCases({ repository, notify }) {
       if (await deliver(id)) return { kind: 'updated', row: await repository.get(id) };
       return { kind: await repository.get(id) ? 'not_retriable' : 'not_found' };
     },
+    async recoverPending(shouldStop) {
+      for (const id of await repository.recoverPendingIds()) {
+        if (shouldStop()) break;
+        await deliver(id);
+      }
+    },
     recordFirstContact: (id, sellerId) => repository.recordFirstContact(id, sellerId),
   };
 }

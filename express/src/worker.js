@@ -1,38 +1,39 @@
-import { createPostgresPool } from './infra/postgres.js';
-import { createPerformanceMetrics } from './infra/performanceMetrics.js';
-import { createPostgresRequalificationQueueRepository } from './infra/requalificationQueueRepository.js';
-import { createRequalificationWorker, parseWorkerConfig } from './domain/leads/requalificationWorker.js';
+import { composeWorker } from './workerComposition.js';
 
-const performanceMetrics = createPerformanceMetrics({
-  enabled: process.env.PERFORMANCE_METRICS_ENABLED === '1',
-});
-const pool = createPostgresPool(process.env, { performanceMetrics });
-const queueRepository = createPostgresRequalificationQueueRepository(pool);
-const config = parseWorkerConfig(process.env);
-const worker = createRequalificationWorker({
-  queueRepository,
-  ...config,
-  performanceMetrics,
-});
-
+const { worker, pool, recoverNotifications } = composeWorker(process.env);
+let notifications;
 let closing;
-async function shutdown(signal) {
+const sweeper = recoverNotifications && setInterval(() => {
+  notifications ??= recoverNotifications(() => Boolean(closing)).catch(() => {
+    console.error(JSON.stringify({ event: 'worker.notification_recovery_error' }));
+  }).finally(() => { notifications = null; });
+}, 2_000);
+
+function shutdown(signal) {
   closing ??= (async () => {
+    clearInterval(sweeper);
     process.stdin.pause?.();
-    const metrics = await worker.stop();
-    await pool.end().catch(() => {
-      console.error('No se pudo cerrar el pool del worker en PostgreSQL.');
+    const timeout = setTimeout(() => {
+      console.error(JSON.stringify({ event: 'worker.shutdown_timeout', signal }));
+      process.exit(1);
+    }, 12_000);
+    try {
+      const [metrics] = await Promise.all([worker.stop(), notifications]);
+      await pool.end();
+      if (process.env.WORKER_EMIT_METRICS_ON_EXIT === '1' && metrics) {
+        console.log(JSON.stringify({ event: 'worker.metrics', signal, metrics }));
+      }
+    } catch {
+      console.error(JSON.stringify({ event: 'worker.shutdown_error', signal }));
       process.exitCode = 1;
-    });
-    if (process.env.WORKER_EMIT_METRICS_ON_EXIT === '1' && metrics) {
-      console.log(JSON.stringify({ event: 'worker.metrics', signal, metrics }));
+    } finally {
+      clearTimeout(timeout);
     }
   })();
   return closing;
 }
 
-process.on('SIGINT', () => void shutdown('SIGINT'));
-process.on('SIGTERM', () => void shutdown('SIGTERM'));
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => void shutdown(signal));
 if (process.env.WORKER_SHUTDOWN_ON_STDIN_END === '1') {
   process.stdin.resume();
   process.stdin.once('end', () => void shutdown('STDIN_END'));

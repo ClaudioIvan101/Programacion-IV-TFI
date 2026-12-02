@@ -1,6 +1,11 @@
+import { validateT4Completion } from '../../src/validators/t4Completion.js';
 import assert from "node:assert/strict";
 import test from "node:test";
-import { processStructuredCompletion } from "../../src/domain/ai/processStructuredCompletion.js";
+import { mergeCompletion } from "../../src/domain/ai/processStructuredCompletion.js";
+function processStructuredCompletion(responseBody, context) {
+  const validated = validateT4Completion(responseBody, context);
+  return validated ? mergeCompletion(validated.response, validated.previous) : { ok: false, code: 'INVALID_PROVIDER_RESPONSE' };
+}
 
 const previous = {
   contacto: { nombre: "Ana", email: "ana@example.invalid", telefono: "555" },

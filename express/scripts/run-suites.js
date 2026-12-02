@@ -7,6 +7,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const express = fileURLToPath(new URL('../', import.meta.url));
 const frontend = fileURLToPath(new URL('../../frontend/', import.meta.url));
 const python = process.env.PYTHON || 'python';
+process.env.T4_SMOKE_PYTHON ??= python;
 if (process.env.RUN_DB_TESTS === '1') {
   if (!process.env.PGDATABASE || !/(^test_|_test$)/i.test(process.env.PGDATABASE)) {
     throw new Error('RUN_DB_TESTS=1 requiere una base explícita cuyo nombre comience por test_ o termine en _test.');
@@ -18,6 +19,9 @@ const jobs = [
   [process.execPath, ['--test'], frontend],
   [python, ['-m', 'unittest', 'discover', '-s', 'tests', '-v'], `${root}/python`],
   [python, ['-m', 'unittest', 'discover', '-s', 'contracts/tests', '-v'], root],
+  [python, ['-m', 'django', 'check', '--settings=backend.settings'], `${root}/python`],
+  [python, ['-m', 'unittest', 'discover', '-s', 'factory/tests', '-v'], root],
+  [process.execPath, ['scripts/smoke-t4.mjs'], express],
 ];
 // Los evaluadores pueden dejar pruebas Node adicionales en tests/evaluation/.
 const evaluation = `${express}/tests/evaluation`;

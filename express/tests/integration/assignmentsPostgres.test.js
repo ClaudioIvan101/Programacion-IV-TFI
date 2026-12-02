@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { createPostgresPool } from '../../src/infra/postgres.js';
+import { makeAssignmentUseCases } from '../../src/domain/assignments/assignmentUseCases.js';
 import { createPostgresAssignmentRepository } from '../../src/infra/assignmentRepository.js';
 
 test('PostgreSQL conserva un vendedor, una reserva de aviso y el primer contacto', {
@@ -71,6 +72,21 @@ test('PostgreSQL conserva un vendedor, una reserva de aviso y el primer contacto
     assert.deepEqual(first.firstContactAt, repeat.firstContactAt);
     assert.ok(first.responseSeconds >= 0);
     assert.equal((await db.query('SELECT status FROM leads WHERE id = $1', [lead])).rows[0].status, 'asignado');
+
+    let calls = 0;
+    const recovery = makeAssignmentUseCases({ repository, async notify() { calls++; return 'sent'; } });
+    await db.query(`UPDATE lead_assignments SET notification_status = 'pending', notification_attempts = 0,
+      notification_sent_at = NULL, assigned_at = now() - interval '20 seconds' WHERE id = $1`, [id]);
+    await Promise.all([recovery.recoverPending(() => false), recovery.recoverPending(() => false)]);
+    assert.equal(calls, 1);
+    assert.equal((await repository.get(id)).notificationStatus, 'sent');
+
+    await db.query(`UPDATE lead_assignments SET notification_status = 'sending', notification_sent_at = NULL,
+      notification_claimed_at = now() - interval '65 seconds' WHERE id = $1`, [id]);
+    await recovery.recoverPending(() => false);
+    assert.equal((await repository.get(id)).notificationStatus, 'uncertain');
+    assert.equal(await repository.claim(id), null);
+    assert.equal(calls, 1);
   } finally {
     await pool.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE');
     await pool.end();

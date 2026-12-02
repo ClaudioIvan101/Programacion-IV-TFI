@@ -7,6 +7,8 @@ test('comprueba los nombres requeridos en el historial con SQL parametrizado', a
   const check = createPostgresReadiness({ query: async (value) => { query = value; return { rows: [{ total: REQUIRED_MIGRATIONS.length }] }; } });
   assert.equal(await check(), true);
   assert.deepEqual(query.values, [REQUIRED_MIGRATIONS]);
+  assert.ok(query.values[0].includes('013_create_requalification_queue'));
+  assert.ok(query.values[0].includes('014_recover_interrupted_operations'));
   assert.match(query.text, /public\.pgmigrations/);
   assert.equal(query.query_timeout, 1500);
 });

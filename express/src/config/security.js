@@ -17,6 +17,8 @@ const schema = z.strictObject({
   loginLimit: positiveInteger.default(10),
   aiLimit: positiveInteger.default(60),
   publicLimit: positiveInteger.default(60),
+  bulkLimit: positiveInteger.default(4),
+  trustedProxy: z.union([z.literal(''), z.ipv4(), z.ipv6()]).default(''),
 });
 
 export function parseSecurityConfig(input = {}) {
@@ -26,11 +28,15 @@ export function parseSecurityConfig(input = {}) {
 }
 
 export function securityConfigFromEnv(values = process.env) {
-  const mapping = { windowMs: 'RATE_LIMIT_WINDOW_MS', loginLimit: 'LOGIN_RATE_LIMIT', aiLimit: 'AI_RATE_LIMIT', publicLimit: 'PUBLIC_RATE_LIMIT' };
+  const mapping = { windowMs: 'RATE_LIMIT_WINDOW_MS', loginLimit: 'LOGIN_RATE_LIMIT', aiLimit: 'AI_RATE_LIMIT', publicLimit: 'PUBLIC_RATE_LIMIT', bulkLimit: 'REQUALIFICATION_RATE_LIMIT', trustedProxy: 'TRUSTED_PROXY_IP' };
   const input = { allowedOrigins: values.CORS_ALLOWED_ORIGINS?.split(',').map((value) => value.trim()).filter(Boolean) ?? [] };
   for (const [key, variable] of Object.entries(mapping)) {
     if (values[variable] !== undefined) input[key] = values[variable];
   }
-  try { return parseSecurityConfig(input); }
-  catch { throw new Error('Invalid CORS_ALLOWED_ORIGINS or RATE_LIMIT_WINDOW_MS / LOGIN_RATE_LIMIT / AI_RATE_LIMIT / PUBLIC_RATE_LIMIT'); }
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    const names = result.error.issues.map(issue => mapping[issue.path[0]] ?? 'CORS_ALLOWED_ORIGINS');
+    throw new Error('Invalid security configuration: ' + [...new Set(names)].join(', '));
+  }
+  return result.data;
 }

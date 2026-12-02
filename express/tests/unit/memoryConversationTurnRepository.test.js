@@ -1,3 +1,4 @@
+import { validateT4Completion } from '../../src/validators/t4Completion.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryConversationTurnRepository } from '../../src/infra/memoria/conversationTurnRepository.js';
@@ -17,7 +18,7 @@ test('repositorio de turnos en memoria conserva versión, mensajes y contexto', 
 
 test('caso de uso de turno utiliza el adaptador de memoria y gateway simulado', async () => {
   const repository = createMemoryConversationTurnRepository([{ id: 'c1', leadId: 'l1' }]);
-  const run = makeRunConversationTurn({
+  const run = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: repository,
     aiGateway: { structuredCompletion: async () => ({
       data: { assistant_message: '¿Qué buscás?', extracted_data: { contacto: null, necesidades: null, presupuesto: null, urgencia: null }, summary: 'Resumen', next_question_key: null, missing_fields: [] },

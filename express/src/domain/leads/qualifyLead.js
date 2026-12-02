@@ -271,7 +271,7 @@ export function makeQualificationUseCases({ qualificationRepository }) {
       assertValidRuleSetVersion(ruleSetVersion);
       return qualificationRepository.recordQualification(leadId, ruleSetVersion, scoreLead);
     },
-    requalifyLeads: async (ruleSetVersion) => {
+    requalifyLeads: async (ruleSetVersion, getOperationId) => {
       assertValidRuleSetVersion(ruleSetVersion);
       const ruleSet = await qualificationRepository.getRuleSet(ruleSetVersion);
       if (!ruleSet) return null;
@@ -285,7 +285,7 @@ export function makeQualificationUseCases({ qualificationRepository }) {
       // Procesamiento ingenuo y secuencial dentro del proceso de la API, sin cola ni worker.
       for (const leadId of leadIds) {
         try {
-          const qualification = await qualificationRepository.recordQualification(leadId, ruleSetVersion, scoreLead);
+          const qualification = await qualificationRepository.recordQualification(leadId, ruleSetVersion, scoreLead, getOperationId?.(leadId));
           if (!qualification) {
             failures.push({ leadId, code: 'LEAD_OR_RULE_SET_NOT_FOUND' });
             continue;

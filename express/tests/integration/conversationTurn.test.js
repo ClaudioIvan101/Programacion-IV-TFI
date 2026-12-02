@@ -1,3 +1,4 @@
+import { validateT4Completion } from '../../src/validators/t4Completion.js';
 import { assertHttpError } from '../helpers/assertHttpError.js';
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -77,7 +78,7 @@ test("un turno válido responde 200 con la próxima pregunta", async () => {
 
 test("un fallo definitivo de la IA guarda el mensaje y devuelve revisión humana", async () => {
   const saved = [];
-  handler = makeRunConversationTurn({
+  handler = makeRunConversationTurn({ validateCompletion: validateT4Completion,
     conversationTurnRepository: {
       loadTurn: async () => ({ version: "17", context: null, messages: [] }),
       saveTurn: async (turn) => { saved.push(turn); },

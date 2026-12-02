@@ -1,3 +1,4 @@
+import { validateT4Completion } from '../../src/validators/t4Completion.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -98,7 +99,7 @@ async function startTestApp(t, state, options = {}) {
     authenticate,
     leads: {
       ...repos.leadRepository,
-      runConversationTurn: makeRunConversationTurn({
+      runConversationTurn: makeRunConversationTurn({ validateCompletion: validateT4Completion,
         conversationTurnRepository: repos.conversationTurnRepository,
         aiGateway,
       }),
