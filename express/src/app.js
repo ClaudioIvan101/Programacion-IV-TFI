@@ -18,6 +18,7 @@ import { requestContext } from "./http/requestContext.js";
 
 export function createApp({
   authenticate,
+  performanceMetrics,
   security,
   campaigns,
   users,
@@ -31,6 +32,7 @@ export function createApp({
   idempotencyStore = createInMemoryIdempotencyStore(),
 } = {}) {
   const app = express();
+  if (performanceMetrics?.enabled) app.use(performanceMetrics.middleware);
   // Middleware reutilizable de idempotencia; en producción usa PostgreSQL y en pruebas en memoria.
   const idempotency = createIdempotencyMiddleware(idempotencyStore);
 
