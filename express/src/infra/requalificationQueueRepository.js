@@ -5,6 +5,11 @@ const qualificationFacts = `l.email, l.phone, l.needs, l.urgency, l.zone, l.fina
   l.budget_amount::double precision AS "budgetAmount", l.budget_currency AS "budgetCurrency"`;
 
 async function syncJobCompletion(client, jobId) {
+  // Serializar el cierre del job en READ COMMITTED para leer el estado ya confirmado de las últimas tareas concurrentes.
+  await client.query(
+    'SELECT id FROM requalification_jobs WHERE id = $1 FOR UPDATE',
+    [jobId],
+  );
   await client.query(
     `WITH summary AS (
        SELECT
@@ -151,7 +156,7 @@ export function createPostgresRequalificationQueueRepository(pool) {
              AND attempts >= max_attempts
            RETURNING job_id AS "jobId"`,
         );
-        const jobIds = [...new Set(rows.map((row) => row.jobId))];
+        const jobIds = [...new Set(rows.map((row) => row.jobId))].sort();
         for (const jobId of jobIds) {
           await syncJobCompletion(client, jobId);
         }

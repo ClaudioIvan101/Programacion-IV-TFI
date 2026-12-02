@@ -391,6 +391,7 @@ test('repositorio PostgreSQL usa SKIP LOCKED, ON CONFLICT(operation_id) y parseW
     leaseOwner: 'worker-1',
   }, () => ({ decision: 'qualified', score: 90, breakdown: [] }));
   assert.deepEqual(completed, { kind: 'completed', decision: 'qualified', deduplicated: true });
+  assert.ok(queries.some((q) => q.sql.includes('FROM requalification_jobs WHERE id = $1 FOR UPDATE')));
 
   const childEnv = { ...process.env, PGHOST: 'production.invalid', PGDATABASE: 'application', PGPASSWORD: 'private' };
   for (const name of Object.keys(childEnv).filter((name) => name.startsWith('BLOCK7_'))) delete childEnv[name];
