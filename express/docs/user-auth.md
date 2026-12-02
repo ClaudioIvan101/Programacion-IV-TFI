@@ -9,8 +9,8 @@ el mismo `401`.
 1. Express valida el cuerpo y normaliza el correo. Entrega la contraseña tal
    como llegó a la función de verificación.
 2. El repositorio consulta en PostgreSQL por `lower(email)` con un parámetro.
-   Lee el identificador, el estado y el hash de scrypt.
-3. Si scrypt verifica la contraseña y el usuario está activo, `jose` firma un
+   Lee el identificador, el estado y el hash almacenado (`Argon2id`, o `scrypt` en cuentas legadas).
+3. Si el verificador valida la contraseña y el usuario está activo, `jose` firma un
    JWT HS256 de 15 minutos con el UUID del usuario como `sub`.
 4. El cliente manda `Authorization: Bearer <accessToken>` a `/users`.
    Express verifica el JWT y vuelve a consultar el estado y el rol por UUID.
@@ -50,7 +50,7 @@ docker compose exec core-api npm run admin:create-first
 
 Ingresá el nombre, el email y una contraseña de 12 a 1024 caracteres. Escribí
 la contraseña cuando aparezca su turno. La terminal la mantiene oculta.
-El comando usa `createUser` con rol `administrador` y guarda el hash scrypt.
+El comando usa `createUser` con rol `administrador` y guarda un hash `Argon2id` (`19456 KiB`, `2` iteraciones, `1` vía, `32` bytes).
 
 PostgreSQL comprueba si ya hay un administrador y realiza el alta en una sola
 transacción. Si ya existe uno, aun si está inactivo, el comando termina con

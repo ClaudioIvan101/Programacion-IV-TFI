@@ -1,8 +1,8 @@
 # Contrato Express–Python — T4
 
-**Versión 0.1.0-draft. Responsable: Martín (C). Monedas y conservación de datos acordadas con Claudio (T3); resto de compatibilidad y consumidor Express pendientes de revisión.**
+**Versión 0.1.0-draft. Contrato histórico T4.**
 
-Este directorio describe una API futura. No registra rutas en Express/Python, no implementa un proveedor, no genera JWT, no conecta una BD y no ejecuta llamadas HTTP. Los ejemplos son datos sintéticos; no son un adaptador de IA falso de T7.
+> **Estado actual:** la integración real Express–Django (`ai-gateway`), el JWT de servicio RS256, el adaptador falso y el adaptador Gemini ya están implementados y verificados en [compose.t4.yaml](../compose.t4.yaml), [smoke-t4.mjs](../express/scripts/smoke-t4.mjs) y [docs/api.md](../docs/api.md#turno-de-ia). Este documento conserva la especificación original del contrato compartido y su suite de validación (`test_contract.py`).
 
 ## Documentos y ejecución de pruebas
 

@@ -27,13 +27,15 @@ Si todavía no existe `.env`, copiar [.env.example](.env.example) a `.env` en la
 raíz (en PowerShell: `Copy-Item .env.example .env`). **No sobrescribir un `.env`
 existente** ni reutilizar credenciales de otros entornos.
 
-Las tres variables son obligatorias y no pueden quedar vacías:
+Las tres variables de PostgreSQL son obligatorias y no pueden quedar vacías; para iniciar sesión (`POST /auth/login`) también se requiere `JWT_SECRET_HEX` (64 hexadecimales aleatorios) y, para probar conversaciones sin clave externa, `AI_GATEWAY_PROVIDER=fake`:
 
 | Variable | Propósito |
 | --- | --- |
 | `POSTGRES_DB` | Nombre de la base inicial. |
 | `POSTGRES_USER` | Usuario de inicialización de PostgreSQL; solo para desarrollo. |
 | `POSTGRES_PASSWORD` | Contraseña local: reemplazar el marcador del ejemplo antes de iniciar. |
+| `JWT_SECRET_HEX` | Clave HS256 de 32 bytes (`node -p "require('node:crypto').randomBytes(32).toString('hex')"`). Sin ella el login devuelve `503`. |
+| `AI_GATEWAY_PROVIDER` | `fake` (determinista sin costo) o `gemini` (junto con `GEMINI_API_KEY`). |
 
 El archivo de ejemplo contiene únicamente valores ficticios. Mantener `.env`
 y cualquier credencial fuera de Git. Las variables del entorno de la terminal
@@ -45,14 +47,18 @@ docker compose up -d --build --wait
 docker compose ps
 docker compose exec db sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 docker compose exec core-api npm run migrate
+docker compose exec core-api npm run admin:create-first
 curl -fsS http://127.0.0.1:3000/health
+curl -fsS http://127.0.0.1:3000/ready
 curl -fsS http://127.0.0.1:8080/api/health
 docker compose exec ai-gateway python -c "from urllib.request import urlopen; print(urlopen('http://127.0.0.1:3100/health').status, urlopen('http://127.0.0.1:3100/ready').status)"
 ```
 
-La primera ejecución puede descargar las imágenes. `db` y `ai-gateway` deben
+La primera ejecución puede descargar las imágenes. `db`, `core-api`, `frontend` y `ai-gateway` deben
 figurar como `healthy`. Ejecutar las migraciones antes de probar las rutas que
-usan datos. Express expone `/health` y `/ready`; este último comprueba PostgreSQL y las migraciones requeridas.
+usan datos; `admin:create-first` crea el primer usuario administrador en una terminal interactiva
+(en bases descartables de prueba también existe `npm run setup` con cuentas ficticias de demo). Express expone `/health` y `/ready`; este último comprueba PostgreSQL y las migraciones requeridas (`001`–`013`).
+Para procesar trabajos de recalificación masiva (`POST /leads/requalification-jobs` → `202`), iniciar el worker separado dentro de `core-api` con `docker compose exec -d core-api npm run worker` (o `npm run worker` desde `express/`).
 La interfaz de Mailpit debe abrir en el puerto 8025. Si un puerto publicado ya
 está ocupado, usar otro puerto de host con un archivo Compose local de
 sobrescritura. Mantener `--quiet` al compartir la validación de la configuración
@@ -83,8 +89,8 @@ de cada contenedor. Se requiere soporte de [secretos de origen `environment`](ht
 en Docker Compose. Para
 llamar al turno desde Express se necesita además un JWT de usuario emitido por
 `POST /auth/login` para un administrador activo; configurar `JWT_SECRET_HEX`
-localmente y crear el primer administrador mediante el procedimiento de
-[arranque de autenticación](express/docs/capture-auth.md).
+en `.env` y crear el primer administrador con `docker compose exec core-api npm run admin:create-first` según el procedimiento de
+[autenticación y alta inicial](express/docs/user-auth.md#configuración-y-primer-administrador).
 
 ### Probar una conversación
 
@@ -98,8 +104,8 @@ GEMINI_API_KEY=TU_CLAVE
 
 Compose entrega la variable al gateway de Django. Para una prueba local sin
 llamadas externas, seleccioná `AI_GATEWAY_PROVIDER=fake` en el mismo archivo.
-Abrí **Chat** en la interfaz o usá la [colección HTTP de demo](docs/leadqual-demo.http)
-con datos ficticios.
+Con el entorno T4 activo (`node scripts/compose-t4.mjs ...`), las migraciones aplicadas y una cuenta administradora creada, abrí **Chat** en `http://127.0.0.1:8080` o ejecutá la [colección HTTP de demo](docs/leadqual-demo.http)
+con datos ficticios (requiere definir `LEADQUAL_DEMO_EMAIL` y `LEADQUAL_DEMO_PASSWORD`).
 
 ### Detener y conservar los datos
 
@@ -121,7 +127,24 @@ Referencia: [inicio con Compose](https://docs.docker.com/reference/cli/docker/co
 
 ## Backend Express
 
-### Comandos de evaluación
+Requiere Node.js 22.9 o superior y una instancia PostgreSQL accesible configurada con `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` y `JWT_SECRET_HEX` (ver `express/.env.example` o el entorno de proceso). Para desarrollo local fuera de Docker desde `express/`:
+
+```bash
+npm ci
+npm run migrate
+npm run admin:create-first
+npm start
+```
+
+Para procesar trabajos en cola (`POST /leads/requalification-jobs`), ejecutar en una terminal separada desde `express/`:
+
+```bash
+npm run worker
+```
+
+La API escucha en `http://localhost:3000`; `GET /health` reporta disponibilidad del proceso y `GET /ready` valida PostgreSQL y las migraciones `001`–`013`.
+
+### Comandos de evaluación (copia limpia en base aislada)
 
 Para una copia limpia en Windows PowerShell, con Docker Desktop activo,
 Node 22.9+ y Python 3.13, desde la raíz del repositorio:
@@ -183,22 +206,8 @@ Los tests adicionales Node del profesor pueden ubicarse en
 `express/tests/evaluation/`; el ejecutor los incluye si existe esa carpeta.
 Estos comandos no preparan Docker automáticamente.
 
-Documentación: [modelo](docs/modelo.md), [ADR](docs/adr/README.md),
-[API](docs/api.md), [mediciones](docs/mediciones.md) y [ataque](docs/ataque.md).
-
-Requiere Node.js 22.9 o superior. Para ejecutar Express fuera de Docker,
-definir `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` y `PGPASSWORD` para una
-instancia PostgreSQL accesible. Desde la raíz del repositorio:
-
-```bash
-cd express
-npm ci
-npm run migrate
-npm start
-```
-
-La API estará disponible en `http://localhost:3000`; el estado se consulta en
-`GET /health`. `HOST`, `PORT` y `NODE_ENV` se pueden configurar en `express/.env`.
+Documentación principal del sistema: [modelo](docs/modelo.md), [API](docs/api.md), [ADR](docs/adr/README.md),
+[mediciones](docs/mediciones.md), [bloque 7](docs/block-7-checklist.md) y [ataque](docs/ataque.md).
 
 ## Backend Python
 
@@ -220,19 +229,14 @@ Detener cualquiera de los servidores con Ctrl+C.
 ## Pruebas automáticas
 
 Desde la raíz, con Node.js 22 y Docker, ejecutá `npm test`. El comando crea
-un entorno temporal con PostgreSQL real, aplica migraciones y ejecuta las
-suites de Express, Django, contratos, frontend, factory y el smoke T4. Usa
-el proveedor simulado y elimina sus contenedores al terminar. Los datos
-del entorno normal de LeadQual quedan en su propio proyecto Compose.
+un entorno temporal aislado (`compose.test.yaml`, base `leadqual_test` en `tmpfs`) con PostgreSQL 16 real, aplica migraciones `001`–`013` y ejecuta las suites de Express (incluyendo DB y concurrencia), Django, contratos, frontend, factory y el smoke T4 con el proveedor simulado, eliminando contenedores y volúmenes temporales al finalizar.
 
-GitHub Actions ejecuta tres jobs independientes en cada push y pull request.
-Los resultados aparecen en la pestaña **Actions** del repositorio.
+Las suites por componente también pueden correrse por separado:
 
-- **Express y PostgreSQL.** Con el Compose anterior en marcha, ejecutar
-  `docker compose exec -T -e RUN_CAPTURE_DB_TESTS=1 -e RUN_USERS_DB_TESTS=1 core-api npm test`
-  (o `RUN_DB_TESTS=1 npm run test:all` contra una base aislada cuyo nombre termine en `_test`).
-- **Worker de recalificación masiva.** La API acepta el trabajo (`POST /leads/requalification-jobs` → `202`) y un proceso separado procesa `requalification_tasks`: ejecutar `npm run worker` desde `express/` (o `docker compose exec -T core-api npm run worker` sobre el entorno Compose).
-- **Django.** Desde `python/`, ejecutar `python -m pip install -r requirements.txt`
+- **Express y PostgreSQL (sin Compose).** Apuntando a una instancia PostgreSQL **aislada** cuyo nombre comience con `test_` o termine en `_test`, ejecutar desde `express/` con `RUN_DB_TESTS=1`: `npm run test:all` (o `node --test`). No apuntar pruebas de esquema a la base de desarrollo de Compose.
+- **Worker de recalificación masiva.** La API acepta el trabajo (`POST /leads/requalification-jobs` → `202`) y un proceso separado procesa `requalification_tasks`: ejecutar `npm run worker` desde `express/` (o `docker compose exec -d core-api npm run worker` sobre el entorno Compose).
+- **Evaluación comparativa de rendimiento (Bloque 7).** Con PostgreSQL local reservado en `block7_benchmark_test` (`BLOCK7_PGHOST`, `BLOCK7_PGPORT`, `BLOCK7_PGUSER`, `BLOCK7_PGPASSWORD`, `BLOCK7_ALLOW_SCHEMA_RESET='block7-stage1-v1'`), `k6` y `python/.venv`: `node scripts/performance/stage5-compare.js --run` desde `express/`.
+- **Django.** Desde `python/`, ejecutar `python -m pip install -r requirements.txt` y `python -m unittest discover -s tests -v` con Python 3.13.
   y `python -m unittest discover -s tests -v` con Python 3.13.
 - **Contratos T4.** Desde la raíz, ejecutar
   `python -m pip install -r contracts/requirements-test.txt` y
@@ -295,6 +299,7 @@ el servidor. Cambiar un ID no concede acceso a recursos ajenos.
 | Turno IA, contexto y salida estructurada completa | Sí | No | No | No |
 | Historial de calificación | Todos | Todos | Solo leads asignados | No |
 | Reglas y calificación: modificar | Sí | No | No | No |
+| Recalificación masiva (ingenua y trabajos en cola) | Sí | No | No | No |
 | Asignaciones: consultar | Todas | Todas | Solo propias | No |
 | Asignar y reintentar avisos | Sí | Sí | No | No |
 | Registrar primer contacto | No | No | Solo asignación propia | No |
