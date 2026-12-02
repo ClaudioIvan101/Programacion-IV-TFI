@@ -29,7 +29,8 @@ const qualificationData = z.strictObject({
 const noop = (_req, _res, next) => next();
 
 export function createQualificationRouter({
-  authenticate, applyQualificationData, publishRuleSet, listRuleSets, activateRuleSet, qualifyLead, requalifyLeads, listQualifications,
+  authenticate, applyQualificationData, publishRuleSet, listRuleSets, activateRuleSet, qualifyLead, requalifyLeads,
+  enqueueRequalificationJob, getRequalificationJob, listQualifications,
   canAccessLead,
   idempotency = noop,
 }) {
@@ -111,6 +112,22 @@ export function createQualificationRouter({
     const result = await requalifyLeads(body.ruleSetVersion);
     if (!result) throw new HttpError(404, 'Versión de reglas no encontrada.');
     return res.json(result);
+  }));
+
+  router.post('/leads/requalification-jobs', protect, idempotency, validate(qualificationRequest, async (req, res, body) => {
+    const job = await enqueueRequalificationJob({
+      ruleSetVersion: body.ruleSetVersion,
+      requestedBy: res.locals.actor?.id ?? null,
+      operationKey: req.get('Idempotency-Key') ?? null,
+    });
+    if (!job) throw new HttpError(404, 'Versión de reglas no encontrada.');
+    return res.status(202).json(job);
+  }));
+
+  router.get('/leads/requalification-jobs/:jobId', protect, validate(null, async (req, res) => {
+    const job = await getRequalificationJob(req.params.jobId);
+    if (!job) throw new HttpError(404, 'Trabajo de recalificación no encontrado.');
+    return res.json(job);
   }));
 
   router.post('/leads/:leadId/qualifications', protect, idempotency, validate(qualificationRequest, async (req, res, body) => {

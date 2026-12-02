@@ -43,7 +43,8 @@ subir la rama, crear un PR ni hacer merge.
 - **Etapa 1:** generador determinista de 2.000 snapshots, manifiesto y protocolo ejecutable probados offline; pendiente verificación real sobre PostgreSQL aislado.
 - **Etapa 2:** instrumentación opt-in (`HTTP`, `CPU/RSS/monitorEventLoopDelay`, `poolWait/query`, `gateway`), gateway controlado de `100 ms`, guion k6 y arnés de 3 repeticiones implementados y verificados offline (ver [plan de la etapa 2](block-7-stage-2-plan.md)); faltan las 3 corridas reales contra PostgreSQL aislado (Docker Desktop detenido).
 - **Etapa 3:** endpoint `POST /leads/requalifications` (procesamiento ingenuo secuencial en el proceso de la API), pruebas de corrección/concurrencia sobre los 2.000 leads y arnés de 3 repeticiones con comparación frente a referencia implementados y verificados offline (ver [plan de la etapa 3](block-7-stage-3-plan.md)); faltan las corridas reales de etapa 2 y etapa 3 contra PostgreSQL aislado y su contraste en [mediciones](mediciones.md).
-- **Etapas 4–5:** cola/worker y comparación final sin iniciar.
+- **Etapa 4:** migración [013_create_requalification_queue.sql](../express/database/migrations/013_create_requalification_queue.sql), API asíncrona (`POST /leads/requalification-jobs` `202` y `GET /leads/requalification-jobs/:jobId`), worker separado (`worker.js`) con `SKIP LOCKED`, reintentos `250/1000 ms` (máx. `3`), recuperación por lease, instrumentación y pruebas adversas verificados offline (ver [plan de la etapa 4](block-7-stage-4-plan.md)); faltan las corridas reales contra PostgreSQL aislado.
+- **Etapa 5:** comparación final sin iniciar.
 - No hubo llamadas pagas, escrituras en bases ni mediciones reales todavía.
 
 Las mediciones reales se incorporarán a [mediciones](mediciones.md) cuando existan.
@@ -51,4 +52,4 @@ Ese documento sigue pendiente y no constituye evidencia de una corrida.
 
 ## Próximo paso
 
-Levantar Docker / PostgreSQL local con la base reservada `block7_benchmark_test` y ejecutar `node scripts/performance/stage2-baseline.js --run` seguido de `node scripts/performance/stage3-naive.js --run` desde `express/` para cerrar las etapas 1, 2 y 3 con evidencia real y completar `mediciones.md`.
+Levantar Docker / PostgreSQL local con la base reservada `block7_benchmark_test` y ejecutar `node scripts/performance/stage2-baseline.js --run`, `node scripts/performance/stage3-naive.js --run` y `node scripts/performance/stage4-queue.js --run` desde `express/` para cerrar las etapas 1–4 con evidencia real y completar `mediciones.md`.

@@ -22,20 +22,32 @@ export function createPerformanceMetrics({
   let series;
   let httpOutcomes;
   let gatewayOutcomes;
+  let workerOutcomes;
   let usage;
   let last = null;
   const begin = () => active ? { generation, at: now() } : null;
   const current = (token) => active && token?.generation === generation;
   const increment = (counts, key) => { counts[key] = (counts[key] ?? 0) + 1; };
   const sampleMemory = () => { rssPeak = Math.max(rssPeak, memoryUsage().rss); };
-  function record(token, name) {
-    if (!current(token) || !Object.hasOwn(series, name)) return false;
-    const duration = Math.max(0, now() - token.at);
+  function addSample(name, durationMs) {
+    if (!active || !Object.hasOwn(series, name) || typeof durationMs !== 'number' || !Number.isFinite(durationMs)) return false;
+    const duration = Math.max(0, durationMs);
     const item = series[name];
     item.count++;
     item.sum += duration;
     if (item.values.length < maxSamples) item.values.push(duration);
     return true;
+  }
+  function record(token, name) {
+    if (!current(token)) return false;
+    return addSample(name, now() - token.at);
+  }
+  function recordDuration(name, durationMs) {
+    return addSample(name, durationMs);
+  }
+  function recordWorkerOutcome(key) {
+    if (!active || !key) return;
+    increment(workerOutcomes, key);
   }
   function summarize(item) {
     const sorted = [...item.values].sort((a, b) => a - b);
@@ -56,6 +68,7 @@ export function createPerformanceMetrics({
         requestsPerSecond: elapsedMs ? series.http.count * 1000 / elapsedMs : null },
       database: { query: summarize(series.query), poolWait: summarize(series.poolWait) },
       gateway: { duration: summarize(series.gateway), outcomes: { ...gatewayOutcomes }, usage: { ...usage } },
+      worker: { queueWait: summarize(series.queueWait), taskDuration: summarize(series.taskDuration), outcomes: { ...workerOutcomes } },
       runtime: { cpuMs, cpuPercent: elapsedMs ? cpuMs * 100 / elapsedMs : null, rssPeakBytes: rssPeak,
         eventLoopDelay: { samples: Number(histogram.count), minMs: delay(histogram.min), maxMs: delay(histogram.max),
           meanMs: delay(histogram.mean), p95Ms: delay(histogram.percentile(95)), p99Ms: delay(histogram.percentile(99)) } },
@@ -63,7 +76,7 @@ export function createPerformanceMetrics({
   }
   const collector = {
     enabled,
-    begin, record, snapshot,
+    begin, record, recordDuration, recordWorkerOutcome, snapshot,
     start() {
       if (!enabled) return;
       if (timer) clearInterval(timer);
@@ -76,9 +89,10 @@ export function createPerformanceMetrics({
       started = now();
       cpuStart = cpuUsage();
       rssPeak = 0;
-      series = Object.fromEntries(['http', 'query', 'poolWait', 'gateway'].map((name) => [name, { values: [], count: 0, sum: 0 }]));
+      series = Object.fromEntries(['http', 'query', 'poolWait', 'gateway', 'queueWait', 'taskDuration'].map((name) => [name, { values: [], count: 0, sum: 0 }]));
       httpOutcomes = {};
       gatewayOutcomes = {};
+      workerOutcomes = {};
       usage = { inputTokens: 0, outputTokens: 0 };
       sampleMemory();
       timer = setInterval(sampleMemory, 100);
