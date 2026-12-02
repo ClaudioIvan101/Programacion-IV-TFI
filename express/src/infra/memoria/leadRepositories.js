@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { LeadRegistrationConflictError } from '../../domain/leads/createLead.js';
+import { createMemoryRequalificationQueueRepository } from './requalificationQueueRepository.js';
 
 const clone = (value) => value == null ? null : structuredClone(value);
 const uuid = (value) => typeof value === 'string' ? value.toLowerCase() : value;
@@ -114,6 +115,7 @@ export function createMemoryLeadRepositories(state) {
       return { leadMessage: messageView(leadMessage), assistantMessage: messageView(assistantMessage), context: clone(nextContext) };
     },
   };
+  const requalificationQueueRepository = createMemoryRequalificationQueueRepository(state);
   const qualificationRepository = {
     async updateLead(id, merge) {
       id = uuid(id);
@@ -131,6 +133,8 @@ export function createMemoryLeadRepositories(state) {
       ruleSets.set(row.version, row); return clone(row);
     },
     async listRuleSets() { return clone([...ruleSets.values()].sort((a, b) => b.version - a.version)); },
+    async getRuleSet(version) { const row = ruleSets.get(version); return row ? clone(row) : null; },
+    async listLeadIdsForRequalification() { return [...leads.values()].sort(ascending).map((lead) => lead.id); },
     async activateRuleSet(version) {
       const row = ruleSets.get(version); if (!row) return null;
       for (const other of ruleSets.values()) if (other.status === 'active' && other !== row) other.status = 'archived';
@@ -144,6 +148,8 @@ export function createMemoryLeadRepositories(state) {
       qualifications.set(row.id, row); return clone(row);
     },
     async listQualifications(id, actor) { return leads.has(id) && canRead(id, actor) ? clone(byLead(id)) : null; },
+    enqueueRequalificationJob: (input) => requalificationQueueRepository.enqueueJob(input),
+    getRequalificationJob: (jobId) => requalificationQueueRepository.getJob(jobId),
   };
   const assignmentRepository = {
     async get(id) { const row = assignments.get(id); return row ? assignmentView(row) : null; },
@@ -180,5 +186,5 @@ export function createMemoryLeadRepositories(state) {
       firstContactAt: row.firstContactAt, responseSeconds: row.firstContactAt ? Math.floor((row.firstContactAt - row.assignedAt) / 1000) : null,
       notificationStatus: row.notificationStatus, attempts: row.attempts, notificationSentAt: row.notificationSentAt });
   }
-  return { leadRepository, conversationTurnRepository, qualificationRepository, assignmentRepository };
+  return { leadRepository, conversationTurnRepository, qualificationRepository, assignmentRepository, requalificationQueueRepository };
 }

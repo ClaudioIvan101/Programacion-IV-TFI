@@ -47,6 +47,9 @@ Las rutas de este documento son las de Express. El frontend agrega `/api` en el 
 | `POST /lead-scoring-rule-sets/:version/activate` | A | `200`, versión activada | `400`, `404`, `409` clave |
 | `GET /leads/:leadId/qualifications` | A, S, V propio | `200`, historial de calificación | `400`, `404` |
 | `POST /leads/:leadId/qualifications` | A | `ruleSetVersion`. `201`, calificación calculada | `400`, `404`, `409` clave, `415` |
+| `POST /leads/requalifications` | A | `ruleSetVersion`. `200`, resumen y conteo de recalificación masiva ingenua | `400`, `404`, `409` clave, `415` |
+| `POST /leads/requalification-jobs` | A | `ruleSetVersion`. `202`, trabajo encolado para el worker separado | `400`, `404`, `409` clave, `415` |
+| `GET /leads/requalification-jobs/:jobId` | A | `200`, estado, progreso, decisiones y fallos explícitos del trabajo | `400`, `404` |
 | `GET /assignments` | A, S, V propio | `200`, listado con `canManage` y `assignments` | `400` |
 | `GET /assignments/options` | A, S | `200`, opciones elegibles | `400` |
 | `POST /assignments` | A, S | `leadId`, `sellerId`. `201` nueva o `200` por asignación existente al mismo vendedor | `400`, `404`, `409` conflicto de asignación o clave, `415` |

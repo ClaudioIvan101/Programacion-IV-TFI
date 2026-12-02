@@ -1,4 +1,5 @@
 import { inTransaction } from './transaction.js';
+import { createPostgresRequalificationQueueRepository } from './requalificationQueueRepository.js';
 
 const qualificationColumns = 'q.id, q.lead_id AS "leadId", q.rule_set_version AS "ruleSetVersion", q.decision, q.score, q.breakdown, q.created_at AS "createdAt"';
 const qualificationFacts = `l.email, l.phone, l.needs, l.urgency, l.zone, l.financing,
@@ -7,6 +8,7 @@ const qualificationFacts = `l.email, l.phone, l.needs, l.urgency, l.zone, l.fina
 const ruleSetColumns = 'version, name, status, threshold, discard_threshold AS "discardThreshold", rules, created_at AS "createdAt"';
 
 export function createPostgresQualificationRepository(pool) {
+  const queueRepository = createPostgresRequalificationQueueRepository(pool);
   async function applyLeadUpdate(client, leadId, current, merge) {
     const next = merge(current);
     // Si el monto no cambió, se conserva el NUMERIC original sin reescribir su aproximación en JS.
@@ -82,6 +84,23 @@ export function createPostgresQualificationRepository(pool) {
       return rows;
     },
 
+    async getRuleSet(version) {
+      const { rows: [ruleSet] } = await pool.query(
+        `SELECT ${ruleSetColumns}
+         FROM lead_scoring_rule_sets
+         WHERE version = $1`,
+        [version],
+      );
+      return ruleSet ?? null;
+    },
+
+    async listLeadIdsForRequalification() {
+      const { rows } = await pool.query(
+        'SELECT id FROM leads ORDER BY created_at ASC, id ASC',
+      );
+      return rows.map((row) => row.id);
+    },
+
     async activateRuleSet(version) {
       return inTransaction(pool, async (client) => {
         const { rows: [existing] } = await client.query(
@@ -136,6 +155,14 @@ export function createPostgresQualificationRepository(pool) {
       );
       if (rows.length === 0) return null;
       return rows[0].id === null ? [] : rows;
+    },
+
+    enqueueRequalificationJob(input) {
+      return queueRepository.enqueueJob(input);
+    },
+
+    getRequalificationJob(jobId) {
+      return queueRepository.getJob(jobId);
     },
   };
 }
