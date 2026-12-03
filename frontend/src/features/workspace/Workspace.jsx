@@ -10,7 +10,7 @@ import { Dashboard } from '../dashboard/Dashboard.jsx';
 import { QualificationScreen } from '../qualification/QualificationScreen.jsx';
 import { ScoringRulesScreen } from '../qualification/ScoringRulesScreen.jsx';
 import { UsersScreen } from '../users/UsersScreen.jsx';
-import { routeLeadId, workspaceRoute, workspaceRoutes } from './workspaceRoute.js';
+import { routeLeadId, workspaceNavSections, workspaceRoute, workspaceRoutes } from './workspaceRoute.js';
 import { useCurrentHash } from './useCurrentHash.js';
 import './workspace.css';
 
@@ -50,12 +50,19 @@ export function Workspace({ session, onLogout, onUnauthorized }) {
           </span>
           <Text fw={700}>LeadQual</Text>
         </div>
-        <Text className="workspace-nav-title" size="xs" fw={700}>OPERACIONES</Text>
         <nav className="workspace-nav" aria-label="Navegación principal">
-          {workspaceRoutes.map(([key, label, icon]) => (
-            <a key={key} href={'#/' + key} aria-current={route === key ? 'page' : undefined}>
-              <span aria-hidden="true">{icon}</span>{label}
-            </a>
+          {workspaceNavSections.map((section) => (
+            <div key={section.title} className="workspace-nav-group">
+              <Text className="workspace-nav-title" size="xs" fw={700}>{section.title}</Text>
+              {section.keys.map((key) => {
+                const [, label, icon] = workspaceRoutes.find(([itemKey]) => itemKey === key);
+                return (
+                  <a key={key} href={'#/' + key} aria-current={route === key ? 'page' : undefined}>
+                    <span aria-hidden="true">{icon}</span>{label}
+                  </a>
+                );
+              })}
+            </div>
           ))}
         </nav>
         <div className="workspace-session">

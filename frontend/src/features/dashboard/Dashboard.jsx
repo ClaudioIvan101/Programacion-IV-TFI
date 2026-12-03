@@ -16,6 +16,13 @@ const decisions = {
   pending: ['Pendiente', 'yellow'],
 };
 const channels = { form: 'Formulario web', simulated_messaging: 'Mensajería simulada' };
+const workflowSteps = [
+  ['Paso 1', 'Campañas y Captación', 'Creá campañas, habilitá Formulario web o Mensajería y compartí enlaces.', '#/captacion'],
+  ['Paso 2', 'Chat con IA', 'Consultá el historial o conversá con el asistente para relevar presupuesto y plazo.', '#/chat'],
+  ['Paso 3', 'Reglas de puntaje', 'Definí criterios y mantené una versión activa para evaluar a los interesados.', '#/reglas'],
+  ['Paso 4', 'Calificar interesado', 'Confirmá los datos comerciales y guardá el puntaje (Calificado, Revisión o No calificado).', '#/calificacion'],
+  ['Paso 5', 'Derivación', 'Requisito: solo interesados en estado Calificado pueden asignarse a un vendedor.', '#/derivacion'],
+];
 
 export function Dashboard({ accessToken, onUnauthorized }) {
   const api = useMemo(() => dashboardApi(accessToken, onUnauthorized), [accessToken, onUnauthorized]);
@@ -87,6 +94,25 @@ export function Dashboard({ accessToken, onUnauthorized }) {
       </Group>
     </Group>
     {error && <Alert color="red" role="alert">{error}</Alert>}
+    <Paper className="dashboard-panel" withBorder p="md" component="section" aria-labelledby="dashboard-flow-title">
+      <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+        <div>
+          <Title id="dashboard-flow-title" order={2} size="h4">Flujo comercial del sistema</Title>
+          <Text size="xs" c="dimmed">
+            Recorrido completo desde el ingreso de la consulta hasta la asignación comercial. Para derivar a un vendedor, el interesado debe estar <strong>Calificado</strong>.
+          </Text>
+        </div>
+      </Group>
+      <div className="dashboard-flow-grid">
+        {workflowSteps.map(([step, label, description, href]) => (
+          <a key={step} className="dashboard-flow-step" href={href}>
+            <span className="dashboard-flow-step-num">{step}</span>
+            <strong>{label}</strong>
+            <span>{description}</span>
+          </a>
+        ))}
+      </div>
+    </Paper>
     <div className="dashboard-counts">
       {[
         ['Recibidos', counts?.total],
@@ -183,7 +209,8 @@ export function Dashboard({ accessToken, onUnauthorized }) {
                   ? <Button component="a" href={leadRoute('derivacion', lead.id)} size="compact-sm" variant="default">Ver derivación</Button>
                   : handoff?.canManage && lead.decision === 'qualified'
                     ? <Button component="a" href={leadRoute('derivacion', lead.id)} size="compact-sm" variant="default">Derivar</Button>
-                    : <Button size="compact-sm" variant="default" disabled>Derivar</Button>}
+                    : <Button size="compact-sm" variant="default" disabled
+                        title={!handoff?.canManage ? 'Solo administradores o supervisores pueden derivar' : 'Requiere calificación aprobada (Calificado) para derivar'}>Derivar</Button>}
               </Group></Table.Td>
             </Table.Tr>;
           })}</Table.Tbody>

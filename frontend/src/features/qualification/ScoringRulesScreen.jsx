@@ -199,7 +199,7 @@ export function ScoringRulesScreen({ accessToken, onUnauthorized, initialLeadId,
           <Text className="auth-label" fw={700} size="xs">CONFIGURACIÓN COMERCIAL</Text>
           <Title order={1}>Reglas de puntaje</Title>
           <Text size="sm" c="dimmed" mt={4}>
-            Definí cómo se calcula el puntaje de calificación de cada interesado según versión de reglas.
+            Definí los criterios y umbrales de puntaje. La versión <strong>Activa</strong> determina qué interesados alcanzan el estado Calificado para pasar a Derivación.
           </Text>
         </div>
         <Button component="a" href={returnHref} variant="default" size="sm">

@@ -96,7 +96,7 @@ export function QualificationScreen({ accessToken, onUnauthorized, initialLeadId
         <Text size="xs" fw={700} className="auth-label">EVALUACIÓN COMERCIAL</Text>
         <Title order={1}>Calificar interesado</Title>
         <Text c="dimmed" size="sm" mt={4}>
-          Editá o confirmá los datos comerciales, simulá el puntaje en vivo con tus reglas publicadas y guardá el resultado en el historial.
+          Editá o confirmá los datos comerciales, simulá el puntaje en vivo con tus reglas y guardá el resultado. Alcanzar el estado <strong>Calificado</strong> habilita derivarlo a un vendedor.
         </Text>
       </header>
 
@@ -490,9 +490,16 @@ function LeadQualification({
             </Text>
 
             <Group justify="space-between" align="center" wrap="wrap" pt={4}>
-              <Button component="a" href={leadRoute('chat', lead.id)} variant="default" size="sm">
-                Ver conversación
-              </Button>
+              <Group gap="xs">
+                <Button component="a" href={leadRoute('chat', lead.id)} variant="default" size="sm">
+                  Ver conversación
+                </Button>
+                {history?.[0]?.decision === 'qualified' && (
+                  <Button component="a" href={leadRoute('derivacion', lead.id)} variant="light" size="sm">
+                    Ir a derivar →
+                  </Button>
+                )}
+              </Group>
               <Group gap="xs">
                 {draftChanged && activeRuleSet && (
                   <Button

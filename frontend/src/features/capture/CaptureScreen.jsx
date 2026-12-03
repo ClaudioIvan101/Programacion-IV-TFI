@@ -160,7 +160,7 @@ export function CaptureScreen({ accessToken, onUnauthorized }) {
         <Text className="auth-label" size="xs" fw={700}>ENTRADA DE INTERESADOS</Text>
         <Title order={1}>Captación</Title>
         <Text c="dimmed" size="sm" mt={4}>
-          Habilitá canales por campaña, generá formularios públicos y probalos en vista previa. Requiere cuenta de administrador activa.
+          Habilitá canales por campaña, generá formularios públicos y probalos en vista previa. Las consultas recibidas aparecen luego en <a href="#/chat" style={{ color: 'inherit' }}>Chat</a> y <a href="#/calificacion" style={{ color: 'inherit' }}>Calificar interesado</a>.
         </Text>
       </header>
 

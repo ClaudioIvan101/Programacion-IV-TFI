@@ -20,15 +20,31 @@ npm run setup
 npm test
 ```
 
-`setup` genera la configuración y las claves locales ignoradas por Git, aplica migraciones 001–016, carga datos ficticios en una base descartable y levanta el worker. Si ya existe `.env`, conserva los valores configurados. El seed conserva las cuentas y campañas existentes. La base de demo debe empezar por `test_` o terminar en `_test`.
+`setup` genera la configuración y las claves locales ignoradas por Git, aplica migraciones 001–016, carga datos ficticios completos en una base descartable (4 cuentas de prueba, 3 campañas con canales `form` y `simulated_messaging` habilitados, formularios, reglas de puntaje con versión v2 activa, 8 leads en todos los estados del embudo, derivaciones y una revisión humana pendiente) y levanta el worker. Si ya existe `.env`, conserva los valores configurados y el seed no sobrescribe registros existentes. La base de demo debe empezar por `test_` o terminar en `_test`.
 
 | Servicio | Acceso |
 | --- | --- |
 | Frontend | [http://127.0.0.1:8080](http://127.0.0.1:8080) |
-| API por Nginx | [http://127.0.0.1:8080/api/health](http://127.0.0.1:8080/api/health) |
-| Express | [http://127.0.0.1:3000/health](http://127.0.0.1:3000/health) y [http://127.0.0.1:3000/ready](http://127.0.0.1:3000/ready) |
+| API por Nginx (prefijo `/api`) | `http://127.0.0.1:8080/api` · salud en [http://127.0.0.1:8080/api/health](http://127.0.0.1:8080/api/health) |
+| Express directo (sin prefijo `/api`) | `http://127.0.0.1:3000` · [http://127.0.0.1:3000/health](http://127.0.0.1:3000/health) y [http://127.0.0.1:3000/ready](http://127.0.0.1:3000/ready) |
 | Mailpit | [http://127.0.0.1:8025](http://127.0.0.1:8025), SMTP interno en `mailpit:1025` |
 | Django, PostgreSQL y worker | En la red interna de Compose. Django escucha en `ai-gateway:3100` y PostgreSQL en `db:5432`. |
+
+### Probar la API directamente (sin usar la web)
+
+Si evaluás el proyecto únicamente por HTTP (Postman, Insomnia, `curl` o REST Client):
+
+- **URL base:** usá `http://127.0.0.1:3000` (Express directo, por ejemplo `POST http://127.0.0.1:3000/auth/login`) o `http://127.0.0.1:8080/api` (proxy Nginx, por ejemplo `POST http://127.0.0.1:8080/api/auth/login`).
+- **Lista completa de endpoints, roles y errores:** consultá [la referencia de API](docs/api.md).
+- **Colección lista para ejecutar en orden:** abrí [la colección REST Client](docs/leadqual-demo.http) (VS Code REST Client) o usá este ejemplo inicial para obtener el token Bearer:
+
+```bash
+curl -sS -X POST http://127.0.0.1:3000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@example.invalid","password":"Demo-Inmobiliaria-2026!"}'
+```
+
+> **Flujo de negocio resumido:** Campañas y canales (`Campañas` / `Captación`) → Conversación IA (`Chat`) → Regla activa (`Reglas de puntaje`) → Evaluación (`Calificar interesado`) → Asignación (`Derivación`). **Para poder derivar un lead a un vendedor, debe alcanzar el estado `Calificado` (`qualified`) en su última evaluación.**
 
 Comprobación portable de disponibilidad desde la raíz.
 
@@ -38,13 +54,14 @@ node -e "Promise.all([3000,8080].map(port=>fetch('http://127.0.0.1:'+port+(port=
 
 ### Cuentas de demo y primer administrador
 
-Las tres cuentas generadas por `npm run setup` usan la contraseña pública de prueba `Demo-Inmobiliaria-2026!`. Son datos ficticios para la base descartable local.
+Las cuatro cuentas generadas por `npm run setup` usan la contraseña pública de prueba `Demo-Inmobiliaria-2026!`. Son datos ficticios para la base descartable local.
 
 | Rol | Cuenta de demo | Qué probar |
 | --- | --- | --- |
 | Administrador | `admin@example.invalid` | Crear campañas, habilitar canales, configurar reglas y publicar una versión activa. |
 | Supervisor | `supervisor@example.invalid` | Revisar conversiones, resolver contingencias y reasignar vendedores. |
-| Vendedor | `vendedor@example.invalid` | Ver solo sus derivaciones vigentes y registrar el primer contacto. |
+| Vendedor (1) | `vendedor@example.invalid` | Ver solo sus derivaciones vigentes y registrar el primer contacto pendiente. |
+| Vendedor (2) | `vendedor.norte@example.invalid` | Segundo vendedor activo para probar reasignaciones desde **Derivación**. |
 | Lead | Sin cuenta | Abrir un formulario público, conversar y consultar sus respuestas. |
 
 Para una base vacía sin cuentas de demo, copiá `.env.example` a `.env`, completá `POSTGRES_PASSWORD` y `JWT_SECRET_HEX` con valores locales distintos y usá un volumen nuevo de Compose. Para generar 32 bytes aleatorios en hexadecimal, ejecutá `node -p "require('node:crypto').randomBytes(32).toString('hex')"` una vez por valor. Creá el administrador en una terminal interactiva. El comando oculta la contraseña y valida un mínimo de 12 caracteres.

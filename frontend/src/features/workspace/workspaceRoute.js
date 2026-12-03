@@ -1,12 +1,19 @@
 export const workspaceRoutes = [
   ['resumen', 'Resumen', '▦'],
-  ['chat', 'Chat', '◫'],
   ['campanas', 'Campañas', '◎'],
   ['captacion', 'Captación', '◇'],
-  ['calificacion', 'Calificar interesado', '✓'],
+  ['chat', 'Chat', '◫'],
   ['reglas', 'Reglas de puntaje', '≡'],
+  ['calificacion', 'Calificar interesado', '✓'],
   ['derivacion', 'Derivación', '↗'],
   ['usuarios', 'Usuarios', '◉'],
+];
+
+export const workspaceNavSections = [
+  { title: 'VISTA GENERAL', keys: ['resumen'] },
+  { title: '1. CAPTACIÓN Y CONVERSACIÓN', keys: ['campanas', 'captacion', 'chat'] },
+  { title: '2. CALIFICACIÓN', keys: ['reglas', 'calificacion'] },
+  { title: '3. DERIVACIÓN Y EQUIPO', keys: ['derivacion', 'usuarios'] },
 ];
 
 export function workspaceRoute(hash) {

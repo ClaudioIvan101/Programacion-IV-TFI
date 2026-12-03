@@ -105,7 +105,7 @@ export function CampaignsScreen({ accessToken, onUnauthorized }) {
         <Text className="auth-label" size="xs" fw={700}>ORIGEN Y RENDIMIENTO</Text>
         <Title order={1}>Campañas</Title>
         <Text c="dimmed" size="sm" mt={4}>
-          Consultá de dónde llegan los interesados, qué canales tiene habilitados cada campaña y cuántos califican.
+          Paso 1 del flujo: creá campañas comerciales, revisá su rendimiento y luego habilitá sus canales y formularios en <a href="#/captacion" style={{ color: 'inherit' }}>Captación</a>.
         </Text>
       </header>
 

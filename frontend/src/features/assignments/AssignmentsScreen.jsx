@@ -92,8 +92,17 @@ export function AssignmentsScreen({ accessToken, onUnauthorized, initialLeadId }
         if (selected && sellerId) perform('assign', () => api.create({ leadId: selected, sellerId }));
       }}>
       <Stack gap="sm">
-        <Title order={2} size="h4">Nueva asignación</Title>
-        <Text c="dimmed" size="sm">Solo aparecen interesados calificados sin asignar y vendedores activos.</Text>
+        <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+          <div>
+            <Title order={2} size="h4">Nueva asignación</Title>
+            <Text c="dimmed" size="sm">
+              Requisito obligatorio: el interesado debe estar en estado <strong>Calificado</strong> (alcanzar el umbral de reglas) y no tener una asignación vigente.
+            </Text>
+          </div>
+          <Button component="a" href="#/calificacion" variant="subtle" size="compact-sm">
+            Ir a calificar interesado
+          </Button>
+        </Group>
         {requestedAssignment && <Alert variant="light" title="El interesado ya tiene una asignación">
           Está asignado a {requestedAssignment.sellerName}. Consulte el seguimiento en las derivaciones registradas.
         </Alert>}
