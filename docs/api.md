@@ -104,3 +104,268 @@ Login, captación pública y turno de IA tienen límites separados por IP vista 
 - La misma clave y contenido recuperan el turno persistido. Una reserva sin telemetría conserva su costo estimado y evita un despacho doble con la misma clave. [Configuración y unidades](../.env.example) · [ADR del gateway](adr/ADR-006-ai-gateway.md)
 
 Django expone `GET /health`, `GET /ready` y el `POST /v1/structured-completions` interno. Las dos sondas admiten `HEAD`. En desarrollo también se exponen `GET/HEAD /demo/complete` y `GET/HEAD /demo/partial`. T4 exige su JWT de servicio, `Idempotency-Key`, un `X-Request-Id` válido y `X-Deadline` con un plazo de hasta **15 s**. Si el gateway rechaza un ID ausente o inválido, genera el ID de la respuesta. La cabecera interna opcional `X-AI-Proposal` transporta solo cuatro estados separados por coma en orden contacto, necesidades, presupuesto y urgencia. `X-AI-Proposal-Record` lleva una proyección auditable acotada, codificada en Base64URL. Express valida ambas cabeceras con el mismo ID de correlación y un cuerpo T4 válido. El contrato propio enumera los códigos de error de T4. [OpenAPI interno](../contracts/ai-gateway.openapi.yaml)
+
+## Ejemplos JSON para Postman
+
+Para probar en Postman sin usar la interfaz web:
+
+- **URL base:** `http://127.0.0.1:3000` (Express directo) o `http://127.0.0.1:8080/api` (proxy Nginx).
+- **Headers en rutas con cuerpo JSON:** `Content-Type: application/json`.
+- **Headers en rutas internas:** `Authorization: Bearer <accessToken>` (obtenido en `POST /auth/login`).
+- **Header recomendado/obligatorio de idempotencia:** `Idempotency-Key: <uuid>` (en `POST /leads`, `/public/conversations/:id/turn` y `/public/webhooks/messaging` es obligatorio usar un UUID o clave alfanumérica única por operación).
+- **IDs del entorno cargado por `npm run setup`:**
+  - Campaña demo: `3bd11f3c-1dea-4f99-84b9-04826a6a1211` (canales `form` y `simulated_messaging` habilitados)
+  - Campaña Lanzamiento Palermo: `3bd11f3c-1dea-4f99-84b9-04826a6a1212`
+  - Formulario Consulta General: `a1000000-0000-4000-8000-000000000001`
+  - Landing Palermo 2 Ambientes: `a1000000-0000-4000-8000-000000000002`
+  - Lead listo para derivar (`Lucas Pereyra`, 100 pts, `Calificado`): `b1000000-0000-4000-8000-000000000002`
+  - Lead pendiente de primer contacto (`Martín Acosta`, asignado a `Vendedora Demo`): asignación `d1000000-0000-4000-8000-000000000004`
+
+### 1. Autenticación y usuarios
+
+`POST /auth/login` (público — devuelve `accessToken`):
+
+```json
+{
+  "email": "admin@example.invalid",
+  "password": "Demo-Inmobiliaria-2026!"
+}
+```
+
+*(Otras cuentas del seed con la misma contraseña: `supervisor@example.invalid`, `vendedor@example.invalid` y `vendedor.norte@example.invalid`.)*
+
+`POST /users` (Administrador):
+
+```json
+{
+  "name": "María López",
+  "email": "maria.lopez@example.invalid",
+  "password": "Clave-Prueba-Segura-2026!",
+  "role": "vendedor"
+}
+```
+
+### 2. Campañas, canales y formularios
+
+`POST /campaigns` (Administrador):
+
+```json
+{
+  "name": "Campaña Zona Norte",
+  "objective": "Captar compradores de casas y departamentos 3 ambientes",
+  "status": "active"
+}
+```
+
+`POST /campaigns/:id/channels` (Administrador — habilitar `"form"` o `"simulated_messaging"`):
+
+```json
+{
+  "channel": "form"
+}
+```
+
+`POST /forms` (Administrador — `campaignId` es opcional):
+
+```json
+{
+  "name": "Landing Zona Norte",
+  "campaignId": "3bd11f3c-1dea-4f99-84b9-04826a6a1211"
+}
+```
+
+### 3. Captación pública y mensajería simulada
+
+`POST /public/forms/:id` (público — ejemplo con el formulario del seed `a1000000-0000-4000-8000-000000000001`; requiere `name` y al menos `email` o `phone`; devuelve `conversation.id` y `conversation.token`):
+
+```json
+{
+  "name": "Laura Gómez",
+  "email": "laura.gomez@example.invalid",
+  "phone": "+54 11 5555-0199",
+  "needs": "Busco departamento 2 ambientes en Palermo"
+}
+```
+
+`POST /public/conversations/:id/turn` (público — usar `Authorization: Bearer <conversation.token>` y header `Idempotency-Key` obligatorio):
+
+```json
+{
+  "content": "Quiero comprar un departamento. Mi presupuesto es de 140000 USD y lo necesito este mes."
+}
+```
+
+`POST /public/webhooks/messaging` (requiere headers `X-Messaging-Secret` con el valor de `.env` y `Idempotency-Key` — evento de alta `contact`):
+
+```json
+{
+  "type": "contact",
+  "campaignId": "3bd11f3c-1dea-4f99-84b9-04826a6a1211",
+  "contact": {
+    "name": "Carlos Ruiz",
+    "phone": "+54 11 5555-0144",
+    "needs": "Departamento 3 ambientes"
+  }
+}
+```
+
+`POST /public/webhooks/messaging` (evento `message` usando `conversation.id` y `conversation.token` devueltos por el alta anterior):
+
+```json
+{
+  "type": "message",
+  "conversationId": "<conversation.id>",
+  "token": "<conversation.token>",
+  "content": "Tengo presupuesto de 130000 USD con crédito aprobado para mudarme en 1 a 3 meses."
+}
+```
+
+### 4. Leads, conversaciones y turno IA interno
+
+`POST /leads` (Administrador — todos los campos comerciales son opcionales):
+
+```json
+{
+  "name": "Julián Castro",
+  "email": "julian.castro@example.invalid",
+  "phone": "+54 11 5555-0188",
+  "campaignId": "3bd11f3c-1dea-4f99-84b9-04826a6a1211",
+  "channel": "form",
+  "formId": "a1000000-0000-4000-8000-000000000001",
+  "needs": "Departamento 2 ambientes con balcón",
+  "zone": "Palermo",
+  "financing": "Contado / Propios",
+  "budgetAmount": 145000,
+  "budgetCurrency": "USD",
+  "urgency": "Inmediata (0-30 días)"
+}
+```
+
+`POST /leads/:leadId/conversations` (Administrador):
+
+```json
+{}
+```
+
+`POST /conversations/:conversationId/messages` (Administrador — `role` es `"lead"` o `"assistant"`):
+
+```json
+{
+  "role": "lead",
+  "content": "Hola, quisiera coordinar una visita para la semana próxima."
+}
+```
+
+`POST /conversations/:conversationId/turn` (Administrador — invoca al gateway de IA y guarda el turno):
+
+```json
+{
+  "content": "Quiero comprar un departamento en Recoleta. Mi presupuesto es de 150000 USD y quiero cerrar este mes."
+}
+```
+
+### 5. Datos comerciales, reglas y calificación
+
+`PATCH /leads/:leadId/qualification-data` y `PATCH /leads/:leadId/conversations/:conversationId/qualification-data` (Administrador — todos los campos son opcionales):
+
+```json
+{
+  "needs": "Compra de departamento 2 ambientes con cochera",
+  "zone": "Palermo",
+  "financing": "Contado / Propios",
+  "urgency": "Inmediata (0-30 días)",
+  "budgetAmount": 145000,
+  "budgetCurrency": "USD",
+  "customChecks": {}
+}
+```
+
+`POST /lead-scoring-rule-sets` (Administrador — ejemplo mínimo):
+
+```json
+{
+  "name": "Regla rápida demo",
+  "status": "active",
+  "threshold": 70,
+  "discardThreshold": 45,
+  "rules": [
+    {
+      "type": "minimumBudget",
+      "currency": "USD",
+      "minimumAmount": 120000,
+      "points": 45,
+      "partialEnabled": true,
+      "partialPoints": 20
+    },
+    {
+      "type": "hasNeeds",
+      "points": 20
+    },
+    {
+      "type": "hasUrgency",
+      "points": 20
+    },
+    {
+      "type": "dataCompleteness",
+      "fullPoints": 15,
+      "partialPoints": 5
+    }
+  ]
+}
+```
+
+`POST /lead-scoring-rule-sets/:version/activate` (Administrador):
+
+```json
+{}
+```
+
+`POST /leads/:leadId/qualifications` (Administrador — usar el número de versión devuelto al publicar o `2` del seed):
+
+```json
+{
+  "ruleSetVersion": 2
+}
+```
+
+`POST /leads/requalifications` y `POST /leads/requalification-jobs` (Administrador):
+
+```json
+{
+  "ruleSetVersion": 2
+}
+```
+
+### 6. Derivación comercial y revisión humana
+
+`POST /assignments` (Administrador o Supervisor — requiere que el lead tenga calificación `qualified`; `sellerId` se consulta en `GET /assignments/options`):
+
+```json
+{
+  "leadId": "b1000000-0000-4000-8000-000000000002",
+  "sellerId": "<uuid-del-vendedor-de-GET-/assignments/options>"
+}
+```
+
+`POST /assignments/:id/reassign` (Administrador o Supervisor):
+
+```json
+{
+  "leadId": "b1000000-0000-4000-8000-000000000002",
+  "sellerId": "<uuid-de-otro-vendedor-activo>"
+}
+```
+
+`POST /assignments/:id/retry` (Administrador o Supervisor — sin cuerpo o `{}`) y `POST /assignments/:id/first-contact` (Vendedor asignado — por ejemplo con `d1000000-0000-4000-8000-000000000004` logueado como `vendedor@example.invalid`):
+
+```json
+{}
+```
+
+`POST /reviews/:id/resolve` (Administrador o Supervisor — consultar `:id` pendiente en `GET /reviews`):
+
+```json
+{
+  "response": "Hola Camila, sí evaluamos permutas parciales. Un asesor se comunicará para revisar tu propiedad."
+}
+```

@@ -26,6 +26,7 @@ export function CaptureScreen({ accessToken, onUnauthorized }) {
   const [createdForm, setCreatedForm] = useState(null);
   const [copiedId, setCopiedId] = useState('');
   const [error, setError] = useState('');
+  const [forbidden, setForbidden] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
   const [revision, setRevision] = useState(0);
@@ -41,7 +42,9 @@ export function CaptureScreen({ accessToken, onUnauthorized }) {
       setCampaigns(items);
       setChannelCampaignId((current) => current ?? items[0]?.id ?? null);
     }).catch((failure) => {
-      if (!controller.signal.aborted) setError(failure.message);
+      if (controller.signal.aborted) return;
+      if (failure.status === 403) setForbidden('Solo un administrador activo puede configurar canales y formularios de captación.');
+      else setError(failure.message);
     });
     return () => controller.abort();
   }, [api]);
@@ -54,6 +57,7 @@ export function CaptureScreen({ accessToken, onUnauthorized }) {
     ]).then(([formsResult, leadsResult]) => {
       if (controller.signal.aborted) return;
       if (formsResult.status === 'fulfilled') setForms(formsResult.value);
+      else if (formsResult.reason?.status === 403) setForbidden('Solo un administrador activo puede configurar canales y formularios de captación.');
       else setError(formsResult.reason.message);
       if (leadsResult.status === 'fulfilled') setLeads(leadsResult.value);
     });
@@ -164,10 +168,14 @@ export function CaptureScreen({ accessToken, onUnauthorized }) {
         </Text>
       </header>
 
-      {error && <Alert color="red" role="alert">{error}</Alert>}
-      {notice && <Alert color="green" role="status">{notice}</Alert>}
+      {forbidden ? (
+        <Alert color="red" role="alert" title="Acceso restringido">{forbidden}</Alert>
+      ) : (
+        <>
+          {error && <Alert color="red" role="alert">{error}</Alert>}
+          {notice && <Alert color="green" role="status">{notice}</Alert>}
 
-      <Paper className="capture-card" withBorder>
+          <Paper className="capture-card" withBorder>
         <Stack gap="md">
           <Group justify="space-between" align="end" wrap="wrap" gap="md">
             <div>
@@ -359,6 +367,8 @@ export function CaptureScreen({ accessToken, onUnauthorized }) {
           </Stack>
         </Paper>
       </div>
+        </>
+      )}
     </Stack>
   );
 }

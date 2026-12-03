@@ -19,7 +19,7 @@
 .workspace-brand { padding: 0 8px 16px; }
 .workspace-nav-title { padding: 8px 10px 3px; color: var(--mantine-color-dimmed); letter-spacing: .09em; font-size: 0.68rem; }
 .workspace-nav { display: grid; gap: 8px; }
-.workspace-nav-group { display: grid; gap: 2px; }
+.workspace-nav-group { display: grid; gap: 2px; align-content: start; }
 .workspace-nav a {
   display: flex;
   align-items: center;
@@ -59,7 +59,7 @@
   .workspace-shell { grid-template-columns: minmax(0, 1fr); }
   .workspace-sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--leadqual-border); }
   .workspace-brand { padding-bottom: 4px; }
-  .workspace-nav { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+  .workspace-nav { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); align-items: start; }
   .workspace-session { margin-top: 2px; }
 }
 @media (max-width: 440px) { .workspace-breadcrumb span:first-child { display: none; } .workspace-breadcrumb span:nth-child(2) { display: none; } }

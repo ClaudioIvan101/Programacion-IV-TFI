@@ -49,13 +49,24 @@ export function Dashboard({ accessToken, onUnauthorized }) {
     }).finally(() => {
       if (!signal.aborted) setLoading(false);
     });
-    Promise.allSettled([listAllCampaigns(capture, signal), capture.listAllForms(signal)]).then(([campaigns, forms]) => {
-      if (signal.aborted) return;
-      setOriginError(campaigns.status === 'rejected' || forms.status === 'rejected');
-      setOrigins({ campaigns: campaigns.value ?? [], forms: forms.value ?? [] });
-    });
     assignments.list(signal).then((result) => {
-      if (!signal.aborted) setHandoff(result);
+      if (signal.aborted) return;
+      setHandoff(result);
+      if (!result?.canManage) {
+        setOriginError(false);
+        setOrigins({ campaigns: [], forms: [] });
+        return;
+      }
+      Promise.allSettled([listAllCampaigns(capture, signal), capture.listAllForms(signal)]).then(([campaigns, forms]) => {
+        if (signal.aborted) return;
+        const campaignsFailed = campaigns.status === 'rejected';
+        const formsFailed = forms.status === 'rejected' && forms.reason?.status !== 403;
+        setOriginError(campaignsFailed || formsFailed);
+        setOrigins({
+          campaigns: campaigns.status === 'fulfilled' ? campaigns.value : [],
+          forms: forms.status === 'fulfilled' ? forms.value : [],
+        });
+      });
     }).catch(() => {
       if (!signal.aborted) setHandoff(null);
     });
@@ -70,8 +81,11 @@ export function Dashboard({ accessToken, onUnauthorized }) {
 
   const campaignNames = new Map(origins.campaigns.map(({ id, name }) => [id, name]));
   const formNames = new Map(origins.forms.map(({ id, name }) => [id, name]));
-  for (const { campaignId } of overview?.leads ?? []) {
-    if (campaignId && !campaignNames.has(campaignId)) campaignNames.set(campaignId, 'Campaña ' + campaignId.slice(0, 8));
+  const assignedByLead = new Map(handoff?.assignments.filter(row => !row.supersededAt).map((row) => [row.leadId, row]));
+  for (const { id, campaignId } of overview?.leads ?? []) {
+    if (campaignId && !campaignNames.has(campaignId)) {
+      campaignNames.set(campaignId, assignedByLead.get(id)?.campaignName ?? 'Campaña ' + campaignId.slice(0, 8));
+    }
   }
   const allLeads = overview?.leads ?? [];
   const visibleLeads = filterDashboardLeads(allLeads, campaign, search).toReversed();
@@ -79,7 +93,6 @@ export function Dashboard({ accessToken, onUnauthorized }) {
   const maxCampaignVolume = Math.max(...distribution.map(({ count }) => count), 1);
   const maxScore = allLeads.reduce((max, { score }) => Number.isFinite(score) ? Math.max(max, score) : max, 0);
   const counts = overview?.counts;
-  const assignedByLead = new Map(handoff?.assignments.filter(row => !row.supersededAt).map((row) => [row.leadId, row]));
 
   return <Stack gap="lg" component="section" aria-labelledby="dashboard-title">
     <Group justify="space-between" align="end">
@@ -89,7 +102,7 @@ export function Dashboard({ accessToken, onUnauthorized }) {
         <Text c="dimmed" size="sm" mt="xs">Del origen de la consulta a la calificación comercial.</Text>
       </div>
       <Group gap="xs">
-        <Button component="a" href="#/captacion">Compartir un formulario</Button>
+        {handoff?.canManage && <Button component="a" href="#/captacion">Compartir un formulario</Button>}
         <Button variant="light" loading={loading} onClick={refresh}>Actualizar</Button>
       </Group>
     </Group>
@@ -152,7 +165,7 @@ export function Dashboard({ accessToken, onUnauthorized }) {
               ...Array.from(campaignNames, ([value, label]) => ({ value, label }))]} />
           <TextInput aria-label="Filtrar por nombre o contacto" placeholder="Filtrar interesado o contacto…"
             value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
-          <Button size="sm" onClick={() => setRegistering(true)}>+ Registrar interesado</Button>
+          {handoff?.canManage && <Button size="sm" onClick={() => setRegistering(true)}>+ Registrar interesado</Button>}
         </Group>
         {originError && <Text size="sm" c="dimmed" mt="xs">No se pudieron cargar todos los nombres de campaña o formulario.</Text>}
         {!overview && loading && <Text role="status" size="sm" mt="xs">Cargando interesados…</Text>}
@@ -179,9 +192,8 @@ export function Dashboard({ accessToken, onUnauthorized }) {
                 )}
               </Table.Td>
               <Table.Td>
-                <Text size="sm" fw={600}>{lead.campaignId ? campaignNames.get(lead.campaignId) : 'Sin campaña'}</Text>
-                <Text size="xs" c="dimmed">{lead.formId ? formNames.get(lead.formId) ?? 'Formulario ' + lead.formId.slice(0, 8)
-                  : channels[lead.channel] ?? 'Sin canal registrado'}</Text>
+                <Text size="sm" fw={600}>{assigned?.campaignName ?? (lead.campaignId ? campaignNames.get(lead.campaignId) : 'Sin campaña')}</Text>
+                <Text size="xs" c="dimmed">{(lead.formId && formNames.get(lead.formId)) ?? channels[lead.channel] ?? (lead.formId ? 'Formulario web' : 'Sin canal registrado')}</Text>
               </Table.Td>
               <Table.Td>
                 <div className="dashboard-score" title={lead.score == null ? 'Sin puntaje' : 'Barra relativa al mayor puntaje positivo de la bandeja'}>

@@ -28,7 +28,12 @@ export function AuthScreen({ paused = false }) {
   }
 
   function handleLogout() {
-    if (sessionStore.clear(session)) setAuth({ session: null, notice: '' });
+    if (sessionStore.clear(session)) {
+      if (window.location.hash && window.location.hash !== '#/resumen') {
+        window.location.hash = '#/resumen';
+      }
+      setAuth({ session: null, notice: '' });
+    }
   }
 
   if (paused) return null;

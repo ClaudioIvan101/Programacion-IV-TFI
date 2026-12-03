@@ -117,7 +117,7 @@ export function CampaignsScreen({ accessToken, onUnauthorized }) {
             <div>
               <Title order={2} size="h4">Campañas de captación</Title>
               <Text size="xs" c="dimmed" className="capture-mono" mt={2}>
-                {result?.data ? `${result.data.total} campañas · Página ${page} de ${totalPages}` : 'Cargando…'}
+                {result?.data ? `${result.data.total} campañas · Página ${page} de ${totalPages}` : result?.error ? 'Acceso restringido' : 'Cargando…'}
               </Text>
             </div>
             {result?.data && (
@@ -224,7 +224,7 @@ export function CampaignsScreen({ accessToken, onUnauthorized }) {
           )}
         </Paper>
 
-        <Paper component="form" onSubmit={create} className="capture-card" withBorder>
+        {!result?.error && <Paper component="form" onSubmit={create} className="capture-card" withBorder>
           <Stack gap="md">
             <div>
               <Title order={2} size="h4">Crear campaña</Title>
@@ -265,7 +265,7 @@ export function CampaignsScreen({ accessToken, onUnauthorized }) {
               Crear campaña
             </Button>
           </Stack>
-        </Paper>
+        </Paper>}
       </div>
     </Stack>
   );

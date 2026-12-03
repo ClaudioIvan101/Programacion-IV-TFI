@@ -19,6 +19,7 @@ export function ScoringRulesScreen({ accessToken, onUnauthorized, initialLeadId,
 
   const [fetchedRuleSets, setFetchedRuleSets] = useState(null);
   const [listError, setListError] = useState('');
+  const [listErrorStatus, setListErrorStatus] = useState(null);
   const [selectedKey, setSelectedKey] = useState('auto');
   const [draft, setDraft] = useState(() => structuredClone(DEFAULT_RULE_DRAFT));
   const [dirty, setDirty] = useState(false);
@@ -51,6 +52,7 @@ export function ScoringRulesScreen({ accessToken, onUnauthorized, initialLeadId,
       if (controller.signal.aborted) return;
       setFetchedRuleSets([]);
       setListError(failure.message);
+      setListErrorStatus(failure.status ?? null);
       setSelectedKey('new');
       setDraft(structuredClone(DEFAULT_RULE_DRAFT));
       setDirty(true);
@@ -207,14 +209,18 @@ export function ScoringRulesScreen({ accessToken, onUnauthorized, initialLeadId,
         </Button>
       </header>
 
-      {error && <Alert color="red" role="alert">{error}</Alert>}
-      {listError && <Alert color="yellow" role="status">{listError}</Alert>}
-      {notice && <Alert color="green" role="status">{notice}</Alert>}
+      {listErrorStatus === 403 ? (
+        <Alert color="red" role="alert" title="Acceso restringido">{listError}</Alert>
+      ) : (
+        <>
+          {error && <Alert color="red" role="alert">{error}</Alert>}
+          {listError && <Alert color="yellow" role="status">{listError}</Alert>}
+          {notice && <Alert color="green" role="status">{notice}</Alert>}
 
-      <RequalificationJob api={api} version={allRules.find(rule => rule.status === 'active')?.version} />
+          <RequalificationJob api={api} version={allRules.find(rule => rule.status === 'active')?.version} />
 
-      {/* Encabezado y Versionado */}
-      <Paper className="rules-card" withBorder>
+          {/* Encabezado y Versionado */}
+          <Paper className="rules-card" withBorder>
         <Stack gap="md">
           <Group justify="space-between" align="flex-end" wrap="wrap" gap="md">
             <Group gap="md" align="flex-end" wrap="wrap" style={{ flex: '1 1 420px' }}>
@@ -749,6 +755,8 @@ export function ScoringRulesScreen({ accessToken, onUnauthorized, initialLeadId,
           </Stack>
         </form>
       </Modal>
+        </>
+      )}
     </Stack>
   );
 }

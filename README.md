@@ -36,6 +36,7 @@ Si evaluás el proyecto únicamente por HTTP (Postman, Insomnia, `curl` o REST C
 
 - **URL base:** usá `http://127.0.0.1:3000` (Express directo, por ejemplo `POST http://127.0.0.1:3000/auth/login`) o `http://127.0.0.1:8080/api` (proxy Nginx, por ejemplo `POST http://127.0.0.1:8080/api/auth/login`).
 - **Lista completa de endpoints, roles y errores:** consultá [la referencia de API](docs/api.md).
+- **Ejemplos JSON listos para copiar en Postman:** consultá [ejemplos JSON para Postman](docs/api.md#ejemplos-json-para-postman) (incluye UUIDs reales del seed y headers requeridos).
 - **Colección lista para ejecutar en orden:** abrí [la colección REST Client](docs/leadqual-demo.http) (VS Code REST Client) o usá este ejemplo inicial para obtener el token Bearer:
 
 ```bash
